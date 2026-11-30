@@ -71,9 +71,18 @@ class TestStreamlitChat(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         os.environ["JOBAGENT_PEOPLE_DIR"] = self.tmp.name
+        # AppTest has no .env; without a key the UI st.stop()s before the sidebar.
+        os.environ["OPENAI_API_KEY"] = "sk-test-not-used"
+        from jobagent.config import load_secrets
+
+        load_secrets.cache_clear()
 
     def tearDown(self):
         os.environ.pop("JOBAGENT_PEOPLE_DIR", None)
+        os.environ.pop("OPENAI_API_KEY", None)
+        from jobagent.config import load_secrets
+
+        load_secrets.cache_clear()
         self.tmp.cleanup()
 
     def test_view_radio_uses_capitalized_labels(self):
