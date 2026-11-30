@@ -1,0 +1,104 @@
+# Copy to profile/profile.toml and edit. profile.toml is gitignored.
+
+[identity]
+name = "Your Name"
+home_city = "Berlin"
+relocate_within_germany = true
+
+[languages]
+german = "C1"
+english = "C1"
+other = []
+
+[experience]
+seniority = "entry"
+years_relevant = 2
+graduation_date = "2027-09-30"
+degree_country = "DE"
+# Optional label shown in UI, e.g. "Bachelor (IBA)". Matching also uses degree_fields.
+# Leave both empty (and weights.degree = 0) to skip the degree dimension in scoring.
+degree = ""
+# Optional subject fields for the soft degree boost (one or more).
+# Examples: "International Business Administration", "Betriebswirtschaftslehre".
+degree_fields = []
+# Optional. Chat `edit_profile` writes here. Leave empty to extract from the CV.
+skills = []
+focus = "data science, data analysis, machine learning"
+
+[tracks]
+student_enabled = true
+fulltime_enabled = true
+
+[search]
+fulltime_queries = [
+  "Data Scientist",
+  "Data Analyst",
+  "Datenanalyst",
+  "Junior Data Scientist",
+  "Machine Learning Engineer",
+]
+student_queries = [
+  "Werkstudent Data",
+  "Werkstudent Data Science",
+  "Praktikum Data Science",
+]
+locations = ["Berlin"]
+radius_km = 50
+include_remote = false
+include_germany_wide = false
+published_within_days = 7
+max_per_query = 50
+
+[filters]
+title_exclude = [
+  "Senior", "Lead ", "Teamlead", "Team Lead", "Head of", "Principal",
+  "Director", "Manager", "Professor", "Abteilungsleiter", "Referatsleiter",
+  "Ausbildung", "Azubi", "Duales Studium",
+]
+require_keyword_any = [
+  "data", "daten", "analyst", "analytics", "statistik", "statistics",
+  "machine learning", "maschinelles lernen", "ml", "ai", "ki",
+  "python", "sql", "nlp", "research", "forschung", "wissenschaftlich",
+]
+min_description_chars = 200
+company_blocklist = []
+
+[weights]
+# Must sum to 1.0. When using degree / degree_fields, give degree a share (e.g. 0.08)
+# and reduce the others so the block still sums to 1.0.
+skills = 0.40
+seniority = 0.20
+domain = 0.20
+language = 0.10
+location = 0.10
+degree = 0.0
+
+[scoring]
+max_llm_jobs_per_run = 25
+embed_shortlist = 40
+description_char_limit = 6000
+disqualifier_cap = 20
+
+[visa]
+needs_sponsorship = true
+threshold_standard_eur = 50700.0
+threshold_shortage_or_graduate_eur = 45934.20
+graduate_bracket_years = 3
+blocked_cap = 20
+below_threshold_cap = 25
+multiplier_unlikely = 0.6
+multiplier_unknown = 0.9
+sponsor_size_threshold = 250
+
+[chance]
+base_response_rate = 0.30
+applications_per_day = 3
+rolling_days = 7
+
+[outcomes]
+maturity_days = 21
+min_resolved_for_calibration = 30
+
+[digest]
+top_n = 25
+min_score_to_show = 35

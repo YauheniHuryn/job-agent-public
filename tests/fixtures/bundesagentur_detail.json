@@ -1,0 +1,39 @@
+{
+  "stellenangebotsart": "ARBEIT",
+  "stellenangebotsTitel": "Wissenschaftlicher Mitarbeiter (m/w/d) - Ökonometrie",
+  "hauptberuf": "Wissenschaftliche/r Mitarbeiter/in (Hochschule)",
+  "referenznummer": "10000-1183999289-S",
+  "firma": "Universität Beispiel",
+  "arbeitszeitVollzeit": false,
+  "arbeitszeitTeilzeitFlexibel": true,
+  "arbeitszeitTeilzeitVormittag": false,
+  "arbeitszeitTeilzeitNachmittag": false,
+  "arbeitszeitTeilzeitAbend": false,
+  "arbeitszeitSchichtNachtWochenende": false,
+  "homeofficemoeglich": false,
+  "istArbeitnehmerUeberlassung": false,
+  "istGeringfuegigeBeschaeftigung": false,
+  "istPrivateArbeitsvermittlung": false,
+  "istBetreut": false,
+  "quereinstiegGeeignet": false,
+  "verguetungsangabe": "KEINE_ANGABEN",
+  "vertragsdauer": "BEFRISTET",
+  "eintrittszeitraum": { "von": "2026-11-01" },
+  "veroeffentlichungszeitraum": { "von": "2026-09-25" },
+  "datumErsteVeroeffentlichung": "2026-09-25",
+  "aenderungsdatum": "2026-09-25T13:12:33.913",
+  "allianzpartnerName": null,
+  "allianzpartnerUrl": null,
+  "stellenlokationen": [
+    {
+      "adresse": {
+        "ort": "Berlin",
+        "plz": "13597",
+        "region": "Berlin",
+        "land": "DEUTSCHLAND",
+        "strasse": "Jüdenstr. 31"
+      }
+    }
+  ],
+  "stellenangebotsBeschreibung": "<p>Am Lehrstuhl f&uuml;r Statistik ist eine Stelle zu besetzen.</p><ul><li>Mitarbeit in Forschungsprojekten zu Panel&ouml;konometrie</li><li>Arbeit mit <strong>Python</strong>, R und Stata</li></ul><p>Die Verg&uuml;tung erfolgt nach Entgeltgruppe 13 TV-L, 65 %.</p><p>Wir erwarten einen Hochschulabschluss in Volkswirtschaftslehre oder Statistik.</p>"
+}

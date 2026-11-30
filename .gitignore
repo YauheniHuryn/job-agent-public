@@ -1,0 +1,27 @@
+# Virtualenv
+.venv/
+venv/
+
+# Secrets
+.env
+
+# Local database and run artifacts
+data/
+*.db
+*.sqlite3
+
+# Personal documents: the CV and anything derived from it
+*.pdf
+profile/cv_*.txt
+profile/cv_*.json
+profile/profile.toml
+*.gpg
+
+# Editor / agent
+.cursor/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/

@@ -1,0 +1,80 @@
+{
+  "ergebnisliste": [
+    {
+      "stellenangebotsart": "ARBEIT",
+      "stellenangebotsTitel": "Data Scientist (m/w/d)",
+      "hauptberuf": "Data Scientist",
+      "alleBerufe": ["Data Scientist"],
+      "referenznummer": "10000-1184867112-S",
+      "firma": "Beispiel Analytics GmbH",
+      "quereinstiegGeeignet": false,
+      "arbeitszeitVollzeit": true,
+      "arbeitszeitTeilzeitFlexibel": false,
+      "homeofficemoeglich": true,
+      "istGeringfuegigeBeschaeftigung": false,
+      "verguetungsangabe": "KEINE_ANGABEN",
+      "vertragsdauer": "UNBEFRISTET",
+      "eintrittszeitraum": { "von": "2026-11-01" },
+      "veroeffentlichungszeitraum": { "von": "2026-09-24" },
+      "datumErsteVeroeffentlichung": "2026-09-24",
+      "aenderungsdatum": "2026-09-24T09:12:33.913",
+      "stellenlokationen": [
+        {
+          "adresse": {
+            "ort": "Berlin",
+            "plz": "10115",
+            "region": "Berlin",
+            "land": "DEUTSCHLAND"
+          }
+        }
+      ]
+    },
+    {
+      "stellenangebotsart": "ARBEIT",
+      "stellenangebotsTitel": "Wissenschaftlicher Mitarbeiter (m/w/d)",
+      "hauptberuf": "Wissenschaftliche/r Mitarbeiter/in (Hochschule)",
+      "referenznummer": "10000-1183999289-S",
+      "firma": "Universität Beispiel",
+      "arbeitszeitVollzeit": false,
+      "arbeitszeitTeilzeitFlexibel": true,
+      "homeofficemoeglich": false,
+      "verguetungsangabe": "KEINE_ANGABEN",
+      "vertragsdauer": "BEFRISTET",
+      "datumErsteVeroeffentlichung": "2026-09-25",
+      "externeURL": "https://example.org/stelle/123",
+      "stellenlokationen": [
+        {
+          "adresse": {
+            "ort": "Berlin",
+            "plz": "13597",
+            "region": "Berlin",
+            "land": "DEUTSCHLAND"
+          }
+        }
+      ]
+    },
+    {
+      "stellenangebotsart": "ARBEIT",
+      "stellenangebotsTitel": "Data Scientist",
+      "hauptberuf": "Data Scientist",
+      "referenznummer": "11949-17356279-S",
+      "firma": "KERN engineering careers GmbH",
+      "arbeitszeitVollzeit": true,
+      "verguetungsangabe": "KEINE_ANGABEN",
+      "vertragsdauer": "UNBEFRISTET",
+      "datumErsteVeroeffentlichung": "2026-09-26",
+      "externeURL": "https://jobs.ams.at/public/emps/jobs/42a4ef0b",
+      "stellenlokationen": [
+        {
+          "adresse": {
+            "ort": "Bezirk: Graz-Umgebung",
+            "land": "OESTERREICH"
+          }
+        }
+      ]
+    }
+  ],
+  "maxErgebnisse": 3,
+  "page": 1,
+  "size": 50
+}

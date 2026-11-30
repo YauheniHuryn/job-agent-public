@@ -1,0 +1,65 @@
+name: Daily digest
+
+# 07:10 UTC is 08:10 in Germany during CET (winter). During CEST (summer) the
+# same cron is 09:10 Berlin; switch to "10 6 * * *" for 08:10 CEST.
+# Cron is UTC-only. GitHub often starts scheduled jobs later when the queue is busy.
+on:
+  schedule:
+    - cron: "10 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-digest
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    env:
+      TZ: Europe/Berlin
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      OPENAI_MODEL: ${{ secrets.OPENAI_MODEL }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
+      ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
+      STATE_PASSPHRASE: ${{ secrets.STATE_PASSPHRASE }}
+      JOBAGENT_CV_TEXT: ${{ secrets.JOBAGENT_CV_TEXT }}
+      PROFILE_TOML: ${{ secrets.PROFILE_TOML }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write private profile
+        run: |
+          mkdir -p profile
+          if [ -n "${PROFILE_TOML}" ]; then
+            printf '%s\n' "${PROFILE_TOML}" > profile/profile.toml
+          elif [ ! -f profile/profile.toml ]; then
+            cp profile/profile.toml.example profile/profile.toml
+          fi
+
+      - name: Restore encrypted database
+        run: |
+          chmod +x scripts/cloud-state.sh
+          ./scripts/cloud-state.sh restore
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Check configuration
+        run: python -m jobagent.cli doctor
+
+      - name: Run digest
+        run: python -m jobagent.cli run
+
+      - name: Save encrypted database
+        if: success()
+        run: ./scripts/cloud-state.sh push
