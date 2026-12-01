@@ -214,6 +214,22 @@ class TestMatchPosting(unittest.TestCase):
         self.assertIn("SQL", result["met"])
         self.assertIn("Kubernetes", result["missing"])
         self.assertGreater(result["score"], 0)
+        factors = result["factors"]
+        self.assertGreater(len(factors), 0)
+        by_name = {factor["name"]: factor for factor in factors}
+        self.assertEqual(by_name["skills"]["grade"], 7)
+        for factor in factors:
+            self.assertAlmostEqual(
+                factor["points"],
+                10.0 * factor["weight"] * factor["grade"],
+                places=2,
+            )
+        self.assertAlmostEqual(
+            result["weighted_fit"],
+            round(sum(factor["points"] for factor in factors), 2),
+        )
+        self.assertIn("visa_multiplier", result)
+        self.assertIn("blocker_cap_applied", result)
 
     def test_same_skill_and_the_business_degree_are_met_once(self):
         from jobagent.match import JobProfile, RequirementVerdict, align_verdicts

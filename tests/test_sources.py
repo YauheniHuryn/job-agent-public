@@ -332,5 +332,47 @@ class TestArbeitnow(unittest.TestCase):
         self.assertEqual(len(self.client.calls), 1)
 
 
+class TestAdzunaCities(unittest.TestCase):
+    def test_fetch_queries_each_city(self):
+        from types import SimpleNamespace
+
+        from jobagent.sources.adzuna import AdzunaSource
+
+        class RecordingClient:
+            def __init__(self) -> None:
+                self.calls: list[dict] = []
+
+            def get_json(self, url: str, params: dict | None = None, **kwargs):
+                self.calls.append(params or {})
+                where = (params or {}).get("where")
+                return {
+                    "results": [
+                        {
+                            "id": where,
+                            "title": "Data Analyst",
+                            "description": "Python",
+                            "redirect_url": "https://example.test/job",
+                            "location": {"display_name": where},
+                        }
+                    ]
+                }
+
+        client = RecordingClient()
+        source = AdzunaSource(client=client)
+        source.secrets = SimpleNamespace(
+            has_adzuna=True, adzuna_app_id="id", adzuna_app_key="key"
+        )
+        profile = PROFILE.model_copy(deep=True)
+        profile.tracks.student_enabled = False
+        profile.search.fulltime_queries = ["Data Analyst"]
+        profile.search.student_queries = []
+        profile.filters.master_keywords = []
+        profile.search.locations = ["Berlin", "Hamburg"]
+
+        jobs = source.fetch(profile)
+        self.assertEqual([call["where"] for call in client.calls], ["Berlin", "Hamburg"])
+        self.assertEqual({job.source_id for job in jobs}, {"Berlin", "Hamburg"})
+
+
 if __name__ == "__main__":
     unittest.main()

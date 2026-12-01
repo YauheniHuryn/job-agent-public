@@ -194,7 +194,7 @@ For questions about search settings, weights, master keywords, degree fields, lo
 To add or remove skills or queries, or to change the search city, call edit_profile. Those stay in this chat. Name and degree update the person's profile.
 Only apply the values the user named; never invent skills or queries.
 To change search geography (cities, Germany-wide, remote), call set_scope. This does not fetch jobs.
-A named city means that city only. Call set_scope with that city, include_germany_wide false, and include_remote false. Do not ask a clarifying question.
+Every city the user names is in scope, and no other city is. Call set_scope with every named city, include_germany_wide false, and include_remote false. Do not ask a clarifying question.
 Set include_germany_wide true only when they explicitly say anywhere in Germany, germany-wide, whole germany, deutschlandweit, or bundesweit. That does not include remote.
 Set include_remote true only when they explicitly include remote roles from other cities, for example "remote from other cities can be included too". That does not include the rest of Germany.
 For requests to find openings, jobs, Werkstudent roles, internships, or a shortlist, call search_jobs. The app reads the user's own message for topics, city, and track. Notes are optional extra constraints.
@@ -205,7 +205,7 @@ Search and list results always include scored jobs first seen in the last 3 days
 To recap the last search — including per-factor grades, weights, and point contributions — call explain_results. Do not search again.
 If they ask why matching is empty, what was filtered, or rejection reasons, call audit_filters.
 If they ask how matching, embeddings, scoring, or ranking works, call how_matching. Do not invent the pipeline.
-Keep replies short. After a tool returns structured data, summarize in a few sentences; the UI already shows the card or job list.
+Keep replies short. After search_jobs or list_scored, do not list titles, scores, companies, or cities. The UI already shows the job cards. One short sentence is enough, or no sentence.
 """
 
 STORED_MATCHES_NOTE = (
@@ -1040,6 +1040,60 @@ def run_search(session: ChatSession, notes: str = "") -> dict[str, Any]:
     return dumped
 
 
+def tool_help() -> list[tuple[str, str, str]]:
+    """Name, one-line purpose, and an example the user can type.
+
+    Same order as ``make_tools``. Typing the name or the example can call the tool.
+    """
+    return [
+        (
+            "show_profile",
+            "Identity card: name, home city, degree, languages, queries, and skills.",
+            "What is my profile?",
+        ),
+        (
+            "show_search_requirements",
+            "Locations, tracks, queries, degree fields, weights, and master keywords.",
+            "What are my search requirements?",
+        ),
+        (
+            "edit_profile",
+            "Add or remove skills or queries, or set the name and degree.",
+            "Add Tableau to my skills.",
+        ),
+        (
+            "set_scope",
+            "Set cities, Germany-wide, or remote. Does not fetch jobs.",
+            "Only Berlin and Hamburg.",
+        ),
+        (
+            "search_jobs",
+            "Fetch the boards and score new postings for the current scope.",
+            "Find me jobs in Berlin and Hamburg.",
+        ),
+        (
+            "list_scored",
+            "Show jobs already scored in the last 3 days. Does not fetch.",
+            "Only Berlin.",
+        ),
+        (
+            "explain_results",
+            "Factor bars for the last shortlist: grade, weight, and points.",
+            "How was this score computed?",
+        ),
+        (
+            "audit_filters",
+            "Count why unscored rows were rejected.",
+            "Why were jobs filtered out?",
+        ),
+        (
+            "how_matching",
+            "The fixed pipeline explanation: filters, embeddings, rubric, and visa.",
+            "How does matching work?",
+        ),
+    ]
+
+
 def make_tools(session: ChatSession) -> list[BaseTool]:
     @tool
     def show_profile() -> str:
@@ -1097,7 +1151,8 @@ def make_tools(session: ChatSession) -> list[BaseTool]:
         """Set this chat's search geography: cities, Germany-wide, remote.
 
         Saves the chat only. Does not change the person's home city or fetch jobs.
-        A city alone is city-only: include_germany_wide false and include_remote false.
+        Pass every city the user named. Those cities only: include_germany_wide false
+        and include_remote false unless they also asked for Germany-wide or remote.
         Set include_germany_wide true only for an explicit Germany-wide request.
         Set include_remote true only when remote roles from other cities were requested.
         After an existing search, follow with list_scored instead of search_jobs.
@@ -1271,34 +1326,45 @@ def parse_turn(session: ChatSession, messages: list[BaseMessage]) -> ChatTurn:
             if text:
                 break
 
-    payload: Any = None
+    return ChatTurn(text=text, tool_name=tool_name, payload=_tool_payload(session, tool_name))
+
+
+def _tool_payload(session: ChatSession, tool_name: str | None) -> Any:
+    """The structured card the UI draws after a tool runs."""
     if tool_name in ("show_profile", "edit_profile"):
-        payload = session.profile_card.model_dump() if session.profile_card is not None else None
-    elif tool_name == "show_search_requirements":
-        payload = (
-            session.last_requirements.model_dump()
-            if session.last_requirements is not None
-            else build_search_requirements(session).model_dump()
-        )
-    elif tool_name == "search_jobs":
-        payload = session.last_state
-    elif tool_name == "list_scored":
-        payload = {"results": list(session.last_listed), "count": len(session.last_listed)}
-    elif tool_name == "explain_results":
+        return session.profile_card.model_dump() if session.profile_card is not None else None
+    if tool_name == "show_search_requirements":
+        if session.last_requirements is not None:
+            return session.last_requirements.model_dump()
+        return build_search_requirements(session).model_dump()
+    if tool_name == "search_jobs":
+        return session.last_state
+    if tool_name == "list_scored":
+        return {"results": list(session.last_listed), "count": len(session.last_listed)}
+    if tool_name == "explain_results":
         overlay = ensure_overlay(session)
         payload = summarize_results(
             session.last_results, weights=overlay.weights.as_dict()
         ).model_dump()
         if session.brief is not None:
             payload["search_brief"] = format_search_brief(session.brief)
-    elif tool_name == "set_scope":
-        payload = session.last_scope
-    elif tool_name == "how_matching":
-        payload = session.last_matching
-    elif tool_name == "audit_filters":
-        payload = session.last_audit
+        return payload
+    if tool_name == "set_scope":
+        return session.last_scope
+    if tool_name == "how_matching":
+        return session.last_matching
+    if tool_name == "audit_filters":
+        return session.last_audit
+    return None
 
-    return ChatTurn(text=text, tool_name=tool_name, payload=payload)
+
+def run_named_tool(session: ChatSession, name: str) -> ChatTurn:
+    """Run one chat tool by name. No model call and no invented arguments."""
+    chosen = next((tool for tool in make_tools(session) if tool.name == name), None)
+    if chosen is None:
+        raise KeyError(name)
+    chosen.invoke({})
+    return ChatTurn(text="", tool_name=name, payload=_tool_payload(session, name))
 
 
 def format_query_cost(turn: ChatTurn) -> str:

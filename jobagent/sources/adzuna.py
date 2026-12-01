@@ -42,26 +42,30 @@ class AdzunaSource:
             word.strip() for word in profile.filters.master_keywords[:5] if word and word.strip()
         ]
         queries = list(dict.fromkeys(queries))
+        places = [city.strip() for city in profile.search.locations if city and city.strip()]
+        if not places:
+            places = ["Berlin"]
 
         seen: dict[str, Job] = {}
         for query in queries:
-            params = {
-                "app_id": self.secrets.adzuna_app_id,
-                "app_key": self.secrets.adzuna_app_key,
-                "what": query,
-                "where": profile.search.locations[0] if profile.search.locations else "Berlin",
-                "distance": profile.search.radius_km,
-                "results_per_page": 50,
-                "max_days_old": profile.search.published_within_days,
-                "content-type": "application/json",
-            }
-            payload = self.client.get_json(SEARCH_URL.format(page=1), params=params)
-            if not payload:
-                continue
-            for entry in payload.get("results", []) or []:
-                job = self._to_job(entry)
-                if job:
-                    seen.setdefault(job.source_id, job)
+            for where in places:
+                params = {
+                    "app_id": self.secrets.adzuna_app_id,
+                    "app_key": self.secrets.adzuna_app_key,
+                    "what": query,
+                    "where": where,
+                    "distance": profile.search.radius_km,
+                    "results_per_page": 50,
+                    "max_days_old": profile.search.published_within_days,
+                    "content-type": "application/json",
+                }
+                payload = self.client.get_json(SEARCH_URL.format(page=1), params=params)
+                if not payload:
+                    continue
+                for entry in payload.get("results", []) or []:
+                    job = self._to_job(entry)
+                    if job:
+                        seen.setdefault(job.source_id, job)
         log.info("adzuna: kept %d postings", len(seen))
         return list(seen.values())
 

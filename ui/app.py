@@ -76,6 +76,8 @@ def _fresh_chat():
         or not hasattr(chat_mod, "recompute_result_rows")
         or not hasattr(chat_mod, "regrade_recent_scores")
         or not hasattr(chat_mod, "build_search_requirements")
+        or not hasattr(chat_mod, "tool_help")
+        or not hasattr(chat_mod, "run_named_tool")
         or not hasattr(brief_mod, "format_search_brief")
         or not hasattr(filters_mod, "location_ok")
         or not hasattr(graph_mod, "serialize_scored")
@@ -484,6 +486,106 @@ def _render_search_requirements(card: dict[str, Any]) -> None:
         st.json(card)
 
 
+_HEADER_REASON_CHARS = 90
+
+
+def _header_reason(reason: str) -> str:
+    text = " ".join(str(reason or "").split())
+    if len(text) <= _HEADER_REASON_CHARS:
+        return text
+    cut = text[: _HEADER_REASON_CHARS - 1].rsplit(" ", 1)[0].rstrip(" ,;.")
+    return f"{cut}…"
+
+
+def _job_header(row: dict[str, Any]) -> str:
+    title = str(row.get("title") or "Untitled")
+    score = row.get("score")
+    head = f"{float(score):.0f} · {title}" if score is not None else title
+    reason = _header_reason(str(row.get("reason") or ""))
+    if not reason:
+        return head
+    return f"{head} — {reason}"
+
+
+def _visa_changes_score(row: dict[str, Any]) -> bool:
+    cap = row.get("visa_cap")
+    if cap is not None:
+        return True
+    mult = row.get("visa_multiplier")
+    return mult is not None and float(mult) != 1.0
+
+
+def _visa_line(row: dict[str, Any]) -> str:
+    visa = str(row.get("visa_state") or "")
+    if not visa or visa == "not_applicable":
+        return ""
+    bits = [f"Visa: {visa}"]
+    mult = row.get("visa_multiplier")
+    if mult is not None and float(mult) != 1.0:
+        bits.append(f"×{float(mult):.2f}")
+    if row.get("visa_cap") is not None:
+        bits.append(f"cap {row['visa_cap']}")
+    reason = str(row.get("visa_reason") or "").strip()
+    if reason:
+        bits.append(reason)
+    return " · ".join(bits)
+
+
+def _render_gate_flags(row: dict[str, Any]) -> None:
+    """Blocker and visa as a normal line, or a warning when they change the score."""
+    blockers = row.get("blockers") or []
+    if row.get("blocker_cap_applied") and blockers:
+        st.warning("Blockers: " + ", ".join(str(item) for item in blockers))
+    line = _visa_line(row)
+    if not line:
+        return
+    if _visa_changes_score(row):
+        st.warning(line)
+    else:
+        st.write(line)
+
+
+def _render_score_breakdown(row: dict[str, Any]) -> None:
+    """Score, factor bars, and the fit / bump / visa trail. No band label."""
+    if row.get("score") is not None:
+        st.metric("Match", f"{float(row['score']):.0f}")
+    for factor in row.get("factors") or []:
+        if not isinstance(factor, dict):
+            continue
+        name = str(factor.get("name") or "?")
+        grade = factor.get("grade")
+        weight = float(factor.get("weight") or 0)
+        points = float(factor.get("points") or 0)
+        filled = 0.0 if grade is None else max(0.0, min(float(grade) / 10.0, 1.0))
+        grade_label = "?" if grade is None else str(grade)
+        st.progress(
+            filled,
+            text=f"{name} · {grade_label}/10 · weight {weight:.0%} · {points:.1f} pts",
+        )
+    trail: list[str] = []
+    weighted = row.get("weighted_fit")
+    if weighted is not None:
+        trail.append(f"Weighted fit {float(weighted):.1f}")
+    bump = float(row.get("master_bump") or 0)
+    master = str(row.get("master_keyword") or "")
+    if bump and master:
+        trail.append(f"Master keyword +{bump:.0f}: {master}")
+    elif bump:
+        trail.append(f"Master keyword +{bump:.0f}")
+    blockers = row.get("blockers") or []
+    if row.get("blocker_cap_applied") and blockers:
+        trail.append("Blocker cap: " + ", ".join(str(item) for item in blockers))
+    if _visa_changes_score(row):
+        line = _visa_line(row)
+        if line:
+            trail.append(line)
+    if trail:
+        st.caption(" · ".join(trail))
+    reason = str(row.get("reason") or "").strip()
+    if reason:
+        st.write(reason)
+
+
 def _render_jobs(state: dict[str, Any] | None) -> None:
     if not state:
         st.write("No matching postings in this run.")
@@ -512,10 +614,7 @@ def _render_jobs(state: dict[str, Any] | None) -> None:
         st.write("No matching postings in this run.")
         return
     for row in rows:
-        title = row.get("title") or "Untitled"
-        score = row.get("score")
-        header = f"{score:.0f}  ·  {title}" if score is not None else title
-        with st.expander(header, expanded=True):
+        with st.expander(_job_header(row), expanded=False):
             st.write(
                 f"{row.get('company') or 'unknown'} · {row.get('location') or 'n/a'} · "
                 f"{row.get('track') or ''}"
@@ -524,9 +623,7 @@ def _render_jobs(state: dict[str, Any] | None) -> None:
                 st.write(row["reason"])
             if row.get("master_keyword"):
                 st.caption(f"Master keyword: {row['master_keyword']}")
-            visa = row.get("visa_state")
-            if visa and visa not in ("not_applicable", ""):
-                st.caption(f"visa: {visa} — {row.get('visa_reason') or ''}")
+            _render_gate_flags(row)
             if row.get("url"):
                 st.link_button("Open posting", row["url"])
     digest = state.get("digest_markdown") or ""
@@ -551,50 +648,11 @@ def _render_explain(payload: dict[str, Any] | None) -> None:
                 continue
             title = job.get("title") or "untitled"
             company = job.get("company") or ""
-            score = float(job.get("score") or 0)
-            header = f"**{score:.0f} · {title}**"
+            header = f"**{title}**"
             if company:
                 header += f" — {company}"
             st.markdown(header)
-            factors = job.get("factors") or []
-            if factors:
-                lines = []
-                for factor in factors:
-                    if not isinstance(factor, dict):
-                        continue
-                    name = factor.get("name") or "?"
-                    grade = factor.get("grade")
-                    weight = float(factor.get("weight") or 0)
-                    points = float(factor.get("points") or 0)
-                    lines.append(
-                        f"- `{name}` grade {grade}/10 · weight {weight:.0%} · **{points:.1f} pts**"
-                    )
-                st.markdown("\n".join(lines))
-                weighted = job.get("weighted_fit")
-                if weighted is not None:
-                    st.caption(f"Weighted fit (before bump/visa): {float(weighted):.1f}")
-            bump = float(job.get("master_bump") or 0)
-            master = job.get("master_keyword") or ""
-            if bump and master:
-                st.caption(f"Master keyword +{bump:.0f}: {master}")
-            if job.get("blocker_cap_applied") and job.get("blockers"):
-                st.caption("Blockers: " + ", ".join(str(b) for b in job["blockers"]))
-            visa_state = job.get("visa_state") or ""
-            if visa_state and visa_state not in ("not_applicable", ""):
-                mult = job.get("visa_multiplier")
-                cap = job.get("visa_cap")
-                bits = [f"visa {visa_state}"]
-                if mult is not None and float(mult) != 1.0:
-                    bits.append(f"×{float(mult):.2f}")
-                if cap is not None:
-                    bits.append(f"cap {cap}")
-                reason = job.get("visa_reason") or ""
-                if reason:
-                    bits.append(reason)
-                st.caption(" · ".join(bits))
-            reason = job.get("reason") or ""
-            if reason:
-                st.write(reason)
+            _render_score_breakdown(job)
             st.divider()
         return
     # audit_filters / set_scope / legacy explain payloads
@@ -602,10 +660,11 @@ def _render_explain(payload: dict[str, Any] | None) -> None:
 
 
 def _render_assistant(entry: dict[str, Any]) -> None:
-    if entry.get("content"):
-        st.markdown(entry["content"])
     tool = entry.get("tool")
     payload = entry.get("payload")
+    # The cards are the job list. The model's own titles and scores are a second list.
+    if entry.get("content") and not (tool in ("search_jobs", "list_scored") and payload):
+        st.markdown(entry["content"])
     if tool in ("show_profile", "edit_profile") and payload:
         _render_profile(payload)
     elif tool == "show_search_requirements" and payload:
@@ -629,8 +688,7 @@ def _render_match(result: dict[str, Any]) -> None:
         return
     if result.get("error"):
         st.warning(result["error"])
-    if result.get("score") is not None:
-        st.metric("Match", f"{float(result['score']):.0f}")
+    _render_score_breakdown(result)
     job = result.get("job") or {}
     if job:
         st.markdown(f"**{job.get('title') or 'Job'}**")
@@ -644,13 +702,6 @@ def _render_match(result: dict[str, Any]) -> None:
             st.write("Languages: " + ", ".join(job["languages"]))
         if job.get("skills"):
             st.write("Skills: " + ", ".join(job["skills"]))
-    if result.get("reason"):
-        st.write(result["reason"])
-    if result.get("master_keyword"):
-        st.caption(f"Master keyword: {result['master_keyword']}")
-    visa = result.get("visa_state")
-    if visa and visa not in ("not_applicable", ""):
-        st.caption(f"visa: {visa} — {result.get('visa_reason') or ''}")
     met, missing = st.columns(2)
     met_items = result.get("met") or []
     missing_items = result.get("missing") or []
@@ -712,6 +763,166 @@ if view == "chat-agent":
                 _render_assistant(entry)
             else:
                 st.markdown(entry.get("content") or "")
+
+    pending_tool = st.session_state.pop("pending_tool", None)
+    if pending_tool:
+        st.session_state.log.append({"role": "user", "content": pending_tool})
+        with st.chat_message("user"):
+            st.markdown(pending_tool)
+        with st.chat_message("assistant"):
+            with st.spinner("Working…"):
+                turn = chat_mod.run_named_tool(session, pending_tool)
+            reply = {
+                "role": "assistant",
+                "content": turn.text,
+                "tool": turn.tool_name,
+                "payload": turn.payload,
+                "cost_line": _cost_line(turn),
+            }
+            st.session_state.log.append(reply)
+            people_mod.persist_session(session, st.session_state.log)
+            _render_assistant(reply)
+
+    st.markdown(
+        """
+        <style>
+        [data-testid="stChatInput"] > div { padding-left: 3rem; }
+        .st-key-tool_picker {
+            position: fixed;
+            z-index: 1000002;
+            width: 2rem !important;
+            height: 2rem !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            overflow: visible !important;
+            background: transparent !important;
+            border: none !important;
+        }
+        .st-key-tool_picker > [data-testid="stVerticalBlock"] {
+            gap: 0 !important;
+            overflow: visible !important;
+        }
+        .st-key-tool_picker::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            border-radius: var(--tool-radius, 0.5rem);
+            background: var(--tool-bg, rgba(128, 128, 128, 0.18));
+            border: var(--tool-border, 1px solid rgba(128, 128, 128, 0.35));
+            box-sizing: border-box;
+            pointer-events: none;
+        }
+        .st-key-tool_picker::after {
+            content: "";
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            width: 1rem;
+            height: 1rem;
+            transform: translate(-50%, -50%);
+            background: var(--tool-fg, currentColor);
+            pointer-events: none;
+            -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='black' d='M3.7 6.2a.75.75 0 0 1 1.06 0L8 9.44l3.24-3.24a.75.75 0 1 1 1.06 1.06l-3.77 3.77a.75.75 0 0 1-1.06 0L3.7 7.26a.75.75 0 0 1 0-1.06z'/%3E%3C/svg%3E") center / contain no-repeat;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='black' d='M3.7 6.2a.75.75 0 0 1 1.06 0L8 9.44l3.24-3.24a.75.75 0 1 1 1.06 1.06l-3.77 3.77a.75.75 0 0 1-1.06 0L3.7 7.26a.75.75 0 0 1 0-1.06z'/%3E%3C/svg%3E") center / contain no-repeat;
+        }
+        .st-key-tool_picker:hover::after { transform: translate(-50%, -50%) rotate(180deg); }
+        .st-key-tool_menu {
+            display: none;
+            position: absolute;
+            left: 0;
+            bottom: calc(100% + 6px);
+            min-width: 16rem;
+            padding: 0.3rem;
+            border-radius: 0.65rem;
+            background: var(--tool-menu-bg, #262626);
+            color: var(--tool-menu-fg, inherit);
+            border: 1px solid rgba(128, 128, 128, 0.35);
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+        }
+        .st-key-tool_menu::before {
+            content: "";
+            position: absolute;
+            left: 0;
+            right: 0;
+            top: 100%;
+            height: 8px;
+        }
+        .st-key-tool_picker:hover .st-key-tool_menu,
+        .st-key-tool_picker:focus-within .st-key-tool_menu { display: block; }
+        .st-key-tool_menu [data-testid="stElementContainer"] { margin: 0 !important; }
+        .st-key-tool_menu [data-testid="stVerticalBlock"] { gap: 0.1rem !important; }
+        .st-key-tool_menu [data-testid="stButton"] { width: 100%; }
+        .st-key-tool_menu button {
+            width: 100% !important;
+            justify-content: flex-start !important;
+            min-height: 0 !important;
+            height: auto !important;
+            padding: 0.32rem 0.6rem !important;
+            border-radius: 0.4rem !important;
+        }
+        .st-key-tool_menu button p { margin: 0; text-align: left; white-space: nowrap; font-size: 0.86rem; }
+        .st-key-tool_picker [data-testid="stHtml"] { display: none !important; }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+    with st.container(key="tool_picker"):
+        st.html(
+            """
+            <script>
+            (function () {
+              if (window.__toolPickerLoop) return;
+              window.__toolPickerLoop = true;
+              const place = () => {
+                const input = document.querySelector('[data-testid="stChatInput"]');
+                const send = document.querySelector('[data-testid="stChatInputSubmitButton"]');
+                const picker = document.querySelector('.st-key-tool_picker');
+                if (!input || !send || !picker) return;
+                const box = input.getBoundingClientRect();
+                const sendRect = send.getBoundingClientRect();
+                const inset = Math.max(6, box.right - sendRect.right);
+                const set = (node, prop, value) => {
+                  if (node.style.getPropertyValue(prop) !== value) {
+                    node.style.setProperty(prop, value, 'important');
+                  }
+                };
+                set(picker, 'left', (box.left + inset) + 'px');
+                set(picker, 'top', sendRect.top + 'px');
+                set(picker, 'width', sendRect.width + 'px');
+                set(picker, 'height', sendRect.height + 'px');
+                const inner = input.firstElementChild;
+                if (inner) {
+                  set(inner, 'padding-left', (inset + sendRect.width + 10) + 'px');
+                }
+                const field = getComputedStyle(inner || input);
+                const sendStyle = getComputedStyle(send);
+                picker.style.setProperty('--tool-bg', sendStyle.backgroundColor);
+                picker.style.setProperty('--tool-fg', sendStyle.color);
+                picker.style.setProperty('--tool-radius', sendStyle.borderRadius);
+                picker.style.setProperty('--tool-border', sendStyle.border);
+                picker.style.setProperty('--tool-menu-bg', field.backgroundColor);
+                picker.style.setProperty('--tool-menu-fg', field.color);
+              };
+              place();
+              window.addEventListener('resize', place);
+              setInterval(place, 250);
+            })();
+            </script>
+            """,
+            unsafe_allow_javascript=True,
+        )
+        with st.container(key="tool_menu"):
+            for name, purpose, _example in chat_mod.tool_help():
+                if st.button(
+                    name,
+                    help=purpose,
+                    key=f"tool_call_{name}",
+                    type="tertiary",
+                    disabled=not session.cv_text,
+                ):
+                    st.session_state.pending_tool = name
+                    st.rerun()
 
     st.caption(
         "Find/search jobs fetches the boards. List / only Berlin uses the database. "

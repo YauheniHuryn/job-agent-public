@@ -135,6 +135,36 @@ class TestStreamlitChat(unittest.TestCase):
         select_labels = [getattr(w, "label", "") or "" for w in at.sidebar.selectbox]
         self.assertFalse(any(lab == "Chat" for lab in select_labels), select_labels)
 
+    def test_tools_expander_is_on_the_chat_view_only(self):
+        brief = SearchBrief(name="Alex Example", home_city="Berlin")
+        at = _run_app()
+        with mock.patch("jobagent.people.extract_brief", return_value=brief):
+            with mock.patch("jobagent.people.extract_skills", return_value=["Python", "SQL"]):
+                with mock.patch("jobagent.cv.extract_pdf_text", return_value="BWL Python SQL"):
+                    at.sidebar.file_uploader[0].set_value(("cv.pdf", PDF, "application/pdf"))
+                    at.run()
+        tools = [button for button in at.button if button.label == "show_profile"]
+        self.assertEqual(len(tools), 1)
+        self.assertIn("Identity card", tools[0].help)
+        at.sidebar.radio[0].set_value("cv-job matcher").run()
+        self.assertFalse(at.exception)
+        self.assertFalse(any(button.label == "show_profile" for button in at.button))
+
+    def test_tool_button_runs_that_tool(self):
+        brief = SearchBrief(name="Alex Example", home_city="Berlin")
+        at = _run_app()
+        with mock.patch("jobagent.people.extract_brief", return_value=brief):
+            with mock.patch("jobagent.people.extract_skills", return_value=["Python", "SQL"]):
+                with mock.patch("jobagent.cv.extract_pdf_text", return_value="BWL Python SQL"):
+                    at.sidebar.file_uploader[0].set_value(("cv.pdf", PDF, "application/pdf"))
+                    at.run()
+        turn = ChatTurn(text="", tool_name="show_profile", payload=PROFILE_PAYLOAD)
+        with mock.patch("jobagent.chat.run_named_tool", return_value=turn):
+            next(button for button in at.button if button.label == "show_profile").click().run()
+        self.assertFalse(at.exception)
+        blob = " ".join(str(item.value) for item in at.markdown)
+        self.assertIn("Alex Example", blob)
+
     def test_search_message_shows_ranked_job_and_link(self):
         turn = ChatTurn(
             text="Here are matching openings.",
@@ -152,8 +182,36 @@ class TestStreamlitChat(unittest.TestCase):
         labels = [e.label for e in at.expander]
         self.assertTrue(any("Data Analyst" in (lab or "") for lab in labels), labels)
         self.assertTrue(any("74" in (lab or "") for lab in labels), labels)
+        self.assertTrue(any("BWL and analytics overlap" in (lab or "") for lab in labels), labels)
+        self.assertEqual(list(at.progress), [])
         captions = " ".join(str(c.value) for c in at.caption)
         self.assertIn("This query:", captions)
+        markdown = " ".join(str(x.value) for x in at.markdown)
+        self.assertIn("Visa: unknown", markdown)
+        self.assertIn("confirm sponsorship", markdown)
+
+    def test_search_hides_the_model_job_list(self):
+        turn = ChatTurn(
+            text=(
+                "Berlin Jobs:\n\n"
+                "1. Invented Hamburg Role at Nowhere - Score: 76.6\n\n"
+                "Hamburg Jobs:\n\nUnfortunately, there were no listings."
+            ),
+            tool_name="search_jobs",
+            payload=FAKE_STATE,
+            cost_usd=0.012,
+            prompt_tokens=1200,
+            completion_tokens=340,
+        )
+        with mock.patch("jobagent.chat.run_turn", return_value=turn):
+            at = _run_app()
+            _upload_and_chat(at, "find me jobs in Berlin and Hamburg")
+        self.assertFalse(at.exception)
+        labels = [e.label for e in at.expander]
+        self.assertTrue(any("Data Analyst" in (lab or "") for lab in labels), labels)
+        blob = " ".join(str(x.value) for x in at.markdown)
+        self.assertNotIn("Invented Hamburg Role", blob)
+        self.assertNotIn("Hamburg Jobs", blob)
 
     def test_profile_message_renders_structured_card(self):
         turn = ChatTurn(
@@ -217,6 +275,97 @@ class TestStreamlitChat(unittest.TestCase):
         self.assertTrue(any("Data Analyst" in (lab or "") for lab in labels), labels)
         self.assertTrue(any("74" in (lab or "") for lab in labels), labels)
 
+    def test_explain_renders_factor_bars(self):
+        payload = {
+            "search_brief": "This query: Berlin data",
+            "jobs": [
+                {
+                    "title": "Data Analyst",
+                    "company": "Acme",
+                    "score": 74.0,
+                    "reason": "BWL and analytics overlap",
+                    "weighted_fit": 64.0,
+                    "factors": [
+                        {"name": "skills", "grade": 8, "weight": 0.36, "points": 28.8},
+                        {"name": "location", "grade": 6, "weight": 0.10, "points": 6.0},
+                    ],
+                    "master_keyword": "Tableau",
+                    "master_bump": 10.0,
+                    "visa_state": "unlikely",
+                    "visa_multiplier": 0.6,
+                    "visa_reason": "small employer",
+                }
+            ],
+        }
+        turn = ChatTurn(
+            text="Here is how those scores were built.",
+            tool_name="explain_results",
+            payload=payload,
+            cost_usd=0.001,
+            prompt_tokens=200,
+            completion_tokens=40,
+        )
+        with mock.patch("jobagent.chat.run_turn", return_value=turn):
+            at = _run_app()
+            _upload_and_chat(at, "how was this score computed?")
+        self.assertFalse(at.exception)
+        bars = " ".join(p.text for p in at.progress)
+        self.assertIn("skills · 8/10 · weight 36% · 28.8 pts", bars)
+        self.assertIn("location · 6/10 · weight 10% · 6.0 pts", bars)
+        self.assertEqual(at.progress[0].value, 80)
+        metrics = " ".join(m.value for m in at.metric)
+        self.assertIn("74", metrics)
+        captions = " ".join(str(c.value) for c in at.caption)
+        self.assertIn("Weighted fit 64.0", captions)
+        self.assertIn("Master keyword +10: Tableau", captions)
+        self.assertIn("Visa: unlikely", captions)
+        self.assertIn("×0.60", captions)
+        markdown = " ".join(str(x.value) for x in at.markdown)
+        self.assertIn("Data Analyst", markdown)
+        self.assertIn("BWL and analytics overlap", markdown)
+
+    def test_matcher_renders_score_bars_and_gaps(self):
+        result = {
+            "score": 74.0,
+            "reason": "Python and SQL match",
+            "job": {
+                "title": "Data Analyst",
+                "company": "Acme",
+                "employment": "full-time",
+                "locations": ["Berlin"],
+                "skills": ["Python"],
+            },
+            "factors": [{"name": "skills", "grade": 7, "weight": 0.4, "points": 28.0}],
+            "weighted_fit": 70.0,
+            "met": ["Python"],
+            "missing": ["Kubernetes"],
+            "error": "",
+        }
+        at = _run_app()
+        brief = SearchBrief(name="Alex Example", home_city="Berlin")
+        with mock.patch("jobagent.people.extract_brief", return_value=brief):
+            with mock.patch("jobagent.people.extract_skills", return_value=["Python", "SQL"]):
+                with mock.patch("jobagent.cv.extract_pdf_text", return_value="BWL Python SQL"):
+                    at.sidebar.file_uploader[0].set_value(("cv.pdf", PDF, "application/pdf"))
+                    at.run()
+        at.sidebar.radio[0].set_value("cv-job matcher").run()
+        job_box = next(area for area in at.text_area if area.label == "Job description")
+        job_box.set_value("Need Python and Kubernetes.").run()
+        with mock.patch("jobagent.match.match_posting", return_value=result):
+            match = next(button for button in at.button if button.label == "Match")
+            match.click().run()
+        self.assertFalse(at.exception)
+        bars = " ".join(p.text for p in at.progress)
+        self.assertIn("skills · 7/10 · weight 40% · 28.0 pts", bars)
+        metrics = " ".join(m.value for m in at.metric)
+        self.assertIn("74", metrics)
+        markdown = " ".join(str(x.value) for x in at.markdown)
+        self.assertIn("Python and SQL match", markdown)
+        self.assertIn("**Met**", markdown)
+        self.assertIn("Python", markdown)
+        self.assertIn("**Missing**", markdown)
+        self.assertIn("Kubernetes", markdown)
+
 
 class TestFreshChatReload(unittest.TestCase):
     def test_stale_checks_use_module_level_names(self):
@@ -227,6 +376,7 @@ class TestFreshChatReload(unittest.TestCase):
 
         self.assertTrue(hasattr(chat_mod, "matching_explanation"))
         self.assertTrue(hasattr(chat_mod, "apply_scope"))
+        self.assertTrue(hasattr(chat_mod, "tool_help"))
         self.assertTrue(hasattr(filters_mod, "location_ok"))
         self.assertTrue(hasattr(graph_mod, "serialize_scored"))
         self.assertFalse(hasattr(chat_mod, "how_matching"))

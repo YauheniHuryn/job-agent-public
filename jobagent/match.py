@@ -15,7 +15,7 @@ from . import llm
 from .config import Profile
 from .models import Job, RubricScores, Track
 from .normalize import fold, keyword_matches
-from .score import PROMPT, _asked_line, _degree_prompt_parts, finish_score
+from .score import PROMPT, _asked_line, _degree_prompt_parts, explain_scored, finish_score
 
 MIN_PAGE_CHARS = 200
 _SKIP_TAGS = {"script", "style", "noscript", "nav", "footer", "header"}
@@ -520,6 +520,7 @@ def match_posting(
             "missing": missing,
         }
     scored = finish_score(job, track, profile, rubric)
+    explained = explain_scored(scored, profile.weights.as_dict())
     return {
         "title": job.title,
         "job": job_profile.model_dump(),
@@ -530,6 +531,13 @@ def match_posting(
         "master_keyword": scored.master_keyword,
         "visa_state": scored.visa.state if scored.visa else "",
         "visa_reason": scored.visa.reason if scored.visa else "",
+        "factors": explained["factors"],
+        "weighted_fit": explained["weighted_fit"],
+        "master_bump": explained["master_bump"],
+        "blockers": explained["blockers"],
+        "blocker_cap_applied": explained["blocker_cap_applied"],
+        "visa_multiplier": explained["visa_multiplier"],
+        "visa_cap": explained["visa_cap"],
         "url": url,
         "error": "",
     }

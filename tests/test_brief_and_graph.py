@@ -120,6 +120,18 @@ class TestApplyBrief(unittest.TestCase):
         self.assertTrue(whole.include_germany_wide)
         self.assertIsNone(whole.include_remote)
 
+    def test_several_cities_in_one_request_stay_city_only(self):
+        both = geography_from_notes("find me jobs in Berlin and Hamburg")
+        self.assertEqual(both.locations, ["Berlin", "Hamburg"])
+        self.assertFalse(both.include_germany_wide)
+        self.assertFalse(both.include_remote)
+        either = geography_from_notes("jobs in Berlin or Hamburg")
+        self.assertEqual(either.locations, ["Berlin", "Hamburg"])
+        three = geography_from_notes("in Berlin, Hamburg, and Munich")
+        self.assertEqual(three.locations, ["Berlin", "Hamburg", "Munich"])
+        repeated = geography_from_notes("in Berlin and in Hamburg")
+        self.assertEqual(repeated.locations, ["Berlin", "Hamburg"])
+
 
 class TestUserRequest(unittest.TestCase):
     def test_about_clause_keeps_topics_and_overrides_one_track(self):

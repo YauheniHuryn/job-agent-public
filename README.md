@@ -16,16 +16,16 @@ It searches, filters, ranks, and explains. It does **not** apply for jobs, scrap
 
 ## How matching works
 
-Every surviving posting receives a **match score from 0 to 100**. It appears in Telegram and at the start of each chat card, for example `56 · Data Analyst`. The pipeline is fixed: the model provides structured facts and some grades, while Python applies the final formula and gates.
+Every surviving posting receives a **match score from 0 to 100**. The Telegram digest shows that number beside the title, for example `56 · Data Analyst`. In chat, each shortlist card starts collapsed. The header is the score, the title, and a short reason; the factor bars are not on those cards. The pipeline is fixed: the model provides structured facts and some grades, while Python applies the final formula and gates.
 
-1. **Retrieve** — fetch postings from Bundesagentur Jobsuche and Arbeitnow, plus Adzuna when credentials are configured. Bundesagentur and Adzuna receive up to five master keywords as supplemental queries. Arbeitnow exposes a general feed, so master keywords participate in local relevance filtering instead.
+1. **Retrieve** — fetch postings from Bundesagentur Jobsuche and Arbeitnow, plus Adzuna when credentials are configured. Bundesagentur and Adzuna receive up to five master keywords as supplemental queries, and both are queried for each city in scope. Arbeitnow exposes a general feed, so master keywords participate in local relevance filtering instead.
 2. **Hard-filter** — reject empty or short postings, blocked companies, excluded full-time titles, disabled tracks, locations outside the current scope, and postings with no relevant profile or master keyword. A master keyword can satisfy relevance but cannot bypass city or track.
 3. **Build a multi-channel shortlist** — compare each survivor with German and English CV vectors and with a separate intent vector. Up to five exact master-keyword hits and five intent-similar jobs receive reserved slots; CV similarity fills every unused slot. Near-duplicate reposts are removed. Each channel considers up to 40 candidates and the final grading budget remains capped.
 4. **Extract structured requirements** — one schema-validated JSON call per shortlisted job, at most 25 by default, returns the required skills and degree fields plus seniority, domain, language, location, blockers, salary, and visa facts.
 5. **Compute skills and degree grades**:
    - Skills are the covered share of concrete required tools and subjects on a 0–10 scale. Soft traits are excluded; known equivalents such as Data Analytics and Datenanalyse are handled.
    - Degree is 10 for an exact or expanded field match. Otherwise the two field names are embedded: cosine ≥0.82 gives 8, ≥0.70 gives 5, and lower cosine gives 2. If the posting names no field, or the embed call fails, the model's degree grade remains (failure is not treated as a mismatch).
-6. **Weight the grades** — Python combines skills, seniority, domain, language, location, and optional degree. If degree is missing on an older stored row, that weight is omitted and the others are renormalized. Chat **`explain_results`** shows each factor's grade, renormalized weight, and points toward the fit. With the example profile:
+6. **Weight the grades** — Python combines skills, seniority, domain, language, location, and optional degree. If degree is missing on an older stored row, or its weight is 0, that weight is omitted and the others are renormalized. Chat **`explain_results`** and the CV Job Matcher draw each factor as a bar: grade out of 10, renormalized weight, and points toward the fit. Shortlist cards do not. The shipped example profile leaves degree at 0. When degree is given a share, the fit is:
 
 ```text
 10 × (0.36×skills + 0.18×seniority + 0.18×domain + 0.08×degree + 0.10×language + 0.10×location)
@@ -35,7 +35,7 @@ Every surviving posting receives a **match score from 0 to 100**. It appears in 
 7. **Apply the visa gate** — student roles are unchanged. For sponsorship-dependent full-time roles, explicit salary and TV-L information are compared with the applicable Blue Card threshold. An under-threshold salary caps the score at 25; an existing-permit, EU-citizenship, or clearance requirement caps it at 20. Sponsorship or relocation wording keeps the fit unchanged. Without a salary signal, a large employer (configured default: at least 250 staff) receives the unknown-signal multiplier, an employer below 20 staff receives the unlikely multiplier, and other unknown cases use the configured default multiplier.
 8. **Present the digest** — list the highest match scores and a separate daily 0–100 chance for the applications the person could realistically send that day. This chance uses a noisy-or over the configured daily application count. It starts from an assumed response rate, can calibrate from mature logged outcomes, and discounts employers with repeated silence. It is not a per-job match score.
 
-The short sentence under a card is rebuilt after Python applies skills/degree grades, the master-keyword bump, and blockers, so the caption matches the number. Incomplete requirement extracts (empty skills and degree-field lists on a long posting) are retried once; if still empty, the reason says grades are model-only.
+The short reason in a card header is rebuilt after Python applies skills/degree grades, the master-keyword bump, and blockers, so the sentence matches the number. The full sentence is repeated inside the card. Incomplete requirement extracts (empty skills and degree-field lists on a long posting) are retried once; if still empty, the reason says grades are model-only.
 
 The morning digest and Streamlit use the same matching concepts but different private state:
 
@@ -149,7 +149,7 @@ The state is deliberately split:
 
 Skill edits in chat modify that chat's effective CV; they do not rewrite the extracted CV skill list. A city named in chat changes search scope, not the person's home city. **New chat** starts from the home city, CV-derived queries, and default tracks, with no master keywords or extra skills. Older chats retain their own scope.
 
-The sidebar is for **setting** requirements. Ask the chat (`show_search_requirements`) to **inspect** locations, weights, degree fields, and master keywords. The sidebar does not print status captions for name, city, or degree.
+The sidebar is for **setting** requirements. Open the icon on the left of the chat box and click **show_search_requirements**, or ask the chat, to inspect locations, weights, degree fields, and master keywords. The sidebar does not print status captions for name, city, or degree.
 
 **Shared on both views:** Person picker and **Add person (CV PDF)**.
 
@@ -165,7 +165,7 @@ The sidebar is for **setting** requirements. Ask the chat (`show_search_requirem
 
 **CV Job Matcher sidebar:** Degree fields, Master keywords, and Save only (no chats, tracks, weights, or Regrade).
 
-Near the chat box: **find/search** fetches the boards; **list / only Berlin** uses the database; **why filtered?** runs audit; **Regrade** is the sidebar button.
+The chat box has a chevron on the left, the same kind of control as the send arrow on the right. Hover it and the tool names open above it. Hover a name for what it does, and click it to run that tool with no model reply. The reply is a normal message in the main chat, not inside the tool menu. A click has no extra details, so **edit_profile** and **set_scope** show the current card or scope; type a sentence when you want to change skills, queries, cities, or remote. **search_jobs** does fetch the boards. The line above the chat box is the short reminder: find/search fetches, list uses the database, “why filtered?” runs audit, and **Regrade** is the sidebar button.
 
 ### What the chat shows
 
@@ -176,18 +176,18 @@ Every `search_jobs` and `list_scored` result list is:
 
 deduped by `job_id`, sorted by match score. The default card count is **25**. Saying e.g. “show me 35 best suitable jobs in Berlin” raises that display limit for that request (capped at 100). This is separate from the rubric budget (`max_llm_jobs_per_run`, still 25 by default): asking for 35 cards does not grade 35 brand-new postings in one run.
 
-A search still ingests from the boards first. It renders one expanded card per job and shows the search brief, a status line (fetched · kept · filtered · scored · showing/limit), estimated API cost, and any source errors. Each chat turn also records prompt, completion, and embedding cost.
+A search still ingests from the boards first. It renders one collapsed card per job. The header is the score, title, and a short reason. Opening a card shows the company, location, track, full reason, and any visa or blocker flag. The run also shows the search brief, a status line (fetched · kept · filtered · scored · showing/limit), estimated API cost, and any source errors. `filtered` counts every unscored row already stored for this person, not only the postings fetched in this run. The assistant message does not print a second job list above the cards. Each chat turn also records prompt, completion, and embedding cost.
 
 The **View** switch has two surfaces (labels **Chat Agent** and **CV Job Matcher**):
 
 - **Chat Agent** — a tool-calling conversation for profile display/editing, search-requirement inspection, scope changes, searches, stored lists, result explanations, filter audits, and a fixed matching explanation.
-- **CV Job Matcher** — paste a posting or provide a URL. The app extracts a structured job profile (title, company, locations, employment, degree, languages, skills), compares it with the open chat's effective CV profile, lists Met and Missing requirements, and shows the same scoring and visa logic. It does not ingest the posting or write to `jobs.db`. If a page is thin or JavaScript-only, paste its description.
+- **CV Job Matcher** — paste a posting or provide a URL. The app extracts a structured job profile (title, company, locations, employment, degree, languages, skills), compares it with the open chat's effective CV profile, and shows the same score block as `explain_results`: the 0–100 score, a bar per factor, then weighted fit, master-keyword bump, and any visa or blocker adjustment. Met and Missing requirements follow that block. It does not ingest the posting or write to `jobs.db`. If a page is thin or JavaScript-only, paste its description.
 
-The chat shows a brief for each search: the user's words, temporary subject phrases, geography, and track. A topic such as gentrification becomes a query and relevance keyword for that search only. It is not written into the person or chat query lists. A named track overrides the sidebar for that search; otherwise the ticks apply.
+The chat shows a brief for each search: the user's words, temporary subject phrases, geography, and track. Naming several cities in one request, for example Berlin and Hamburg, puts every one of them in scope. That is still not Germany-wide, and remote stays off unless the same request asks for it. A topic such as gentrification becomes a query and relevance keyword for that search only. It is not written into the person or chat query lists. A named track overrides the sidebar for that search; otherwise the ticks apply.
 
 ### Chat examples
 
-Type these in the box. The model is supposed to call the tool in the second column; the UI then renders the card, job list, or JSON. A reply that only talks about the pipeline without a tool card is the model skipping the tool.
+Type these in the box, or hover the chevron on the left of the box and click the same name. The model is supposed to call the tool in the second column; the UI then renders the card, job list, or JSON. A typed reply that only talks about the pipeline without a tool card is the model skipping the tool. The table below is the longer reference.
 
 | You type | Tool | What you should see |
 |---|---|---|
@@ -196,12 +196,13 @@ Type these in the box. The model is supposed to call the tool in the second colu
 | `Add Tableau to my skills` | `edit_profile` | Updated card. Cron `profile.toml` is unchanged |
 | `How does matching work? Do you use embeddings?` | `how_matching` | Fixed text: retrieve → hard filters → three-channel shortlist → structured grading → visa math |
 | `Find me jobs in Leipzig.` | `set_scope`, then `search_jobs` | Leipzig only. Berlin and remote roles from other cities stay out |
+| `Find me jobs in Berlin and Hamburg.` | `search_jobs` | Both cities, still not Germany-wide. The cards are the only job list |
 | `Show me jobs in Leipzig. Remote from other cities can be included too.` | `set_scope`, then `search_jobs` | Leipzig, plus remote roles whose office is elsewhere |
 | `Search for Werkstudent data jobs. Germany-wide is fine.` | `search_jobs` | Jobs across Germany. Remote stays off unless you also asked |
 | `Only Berlin.` (after a search) | `set_scope`, then `list_scored` | Berlin cards first seen in the last 3 days. Not a second ingest |
 | `Show me 35 best suitable jobs in Berlin.` | `search_jobs` (or `list_scored`) | Same 3-day merge, top 35 by score for this request |
 | `Why were jobs filtered out?` | `audit_filters` | Counts of `filter_reason` (location, keywords, title, …) |
-| `What were the top scores?` / `How was this score computed?` | `explain_results` | Recap of the last shortlist with per-factor grades (0–10), weight shares, and point contributions, plus master-keyword bump and visa. Includes the brief of what you asked for. No new fetch |
+| `What were the top scores?` / `How was this score computed?` | `explain_results` | Recap of the last shortlist. Each job shows a score, a bar per factor (grade out of 10, weight, points), then weighted fit, master-keyword bump, and visa or blocker when those change the number. Includes the brief of what you asked for. No new fetch |
 
 `set_scope` only changes geography (`locations`, Germany-wide, remote). It does not fetch jobs. Already-scored rows are not sent to the rubric again on a normal search; use the sidebar **Regrade last 3 days** when you want fresh skills/degree extracts for recent stored jobs.
 
@@ -236,7 +237,7 @@ jobagent/
   db.py                   SQLite: jobs, scores, embeddings, applications
   pipeline.py             Ingest → filter → multi-channel shortlist → score → digest
   graph.py                Chat search graph: profiler → retriever → judge → present
-  chat.py                 ReAct tools, person/chat merge, 3-day result window, display limit
+  chat.py                 ReAct tools, direct tool runs, person/chat merge, 3-day result window, display limit
   people.py               Person roster and per-chat persistence under data/people/<id>/
   brief.py                CV + user message → structured person/search brief
   sources/                Job boards
@@ -329,7 +330,7 @@ boards → hard filters → embed shortlist → rubric JSON → Python skills/de
 ```
 
 - **Morning path:** `jobagent run` / GitHub Actions `daily.yml` → `data/jobs.db` + Telegram. Profile from `profile.toml` or `PROFILE_TOML`.
-- **Chat path:** Streamlit → `jobagent.graph` / tools in `chat.py` → per-person DB under `data/people/`. Same scoring math; separate state. `explain_results` returns weighted factor contributions for the last shortlist.
+- **Chat path:** Streamlit → `jobagent.graph` / tools in `chat.py` → per-person DB under `data/people/`. Same scoring math; separate state. `explain_results` returns weighted factor contributions for the last shortlist, and the chat draws them as bars. The CV Job Matcher uses the same block for one posting.
 - **Model vs Python:** the model fills a schema (skills lists, grades, salary/visa facts). Python owns the final 0–100 number, degree cosine grades, weights, caps, and visa multipliers.
 - **Cost caps:** embed shortlist size and `scoring.max_llm_jobs_per_run` (default 25). Already-scored jobs are reused unless you regrade.
 
@@ -343,7 +344,7 @@ boards → hard filters → embed shortlist → rubric JSON → Python skills/de
 - Already-scored jobs are not sent to the rubric again during a normal search. Chat **and** the morning Telegram digest still include them when first seen within 3 days, merged with anything newly scored that day, then capped (`digest.top_n` / chat display limit). Weight and master-keyword changes can reuse stored sub-scores. The sidebar **Regrade last 3 days** button runs fresh rubric calls for that window and overwrites those scores.
 - Local chat sidebar settings do not change the cloud digest until you run `./scripts/sync-profile-secret.sh`.
 - Fast preview is embedding proximity, not the rubric-based match score.
-- The chat model can answer in prose without calling a tool. A proper search or card appears only when the corresponding tool runs.
+- A typed reply can skip the tool and stay prose. A search or card appears when the tool runs. Hover the chevron on the left of the chat box and click a name to run that tool directly. Search and list cards do not also print the model's own job list.
 - Some job pages expose too little text or require JavaScript. Paste the description into the cv-job matcher when URL extraction is incomplete.
 - Re-uploading a CV creates another person. There is no replace/merge flow.
 - A laptop timer cannot run while the machine is off; GitHub's scheduled start can be delayed.

@@ -31,9 +31,11 @@ from jobagent.chat import (
     matching_explanation,
     merge_ranked_results,
     parse_turn,
+    run_named_tool,
     run_search,
     run_turn,
     summarize_results,
+    tool_help,
 )
 from jobagent.config import load_profile, load_template_profile, save_profile
 from jobagent.models import Job, RubricScores, ScoredJob, Track, VisaVerdict
@@ -795,3 +797,24 @@ class TestProfileCardFallback(unittest.TestCase):
         turn = ChatTurn(text="No jobs.", tool_name="search_jobs", payload={"results": []})
         out = ensure_profile_card(session, "show me my profile and jobs", turn)
         self.assertEqual(out.tool_name, "search_jobs")
+
+
+class TestToolHelp(unittest.TestCase):
+    def test_catalog_matches_make_tools_order(self):
+        names = [tool.name for tool in make_tools(ChatSession())]
+        self.assertEqual([row[0] for row in tool_help()], names)
+        for _name, purpose, example in tool_help():
+            self.assertTrue(purpose.strip())
+            self.assertTrue(example.strip())
+
+    def test_named_tool_runs_without_a_model(self):
+        session = ChatSession(
+            profile=PROFILE,
+            cv_text="Python SQL",
+            skill_extractor=lambda _text: ["Python"],
+            brief_extractor=lambda _text, _notes: SearchBrief(name="Alex"),
+        )
+        turn = run_named_tool(session, "how_matching")
+        self.assertEqual(turn.tool_name, "how_matching")
+        self.assertIn("real pipeline", turn.payload["text"])
+        self.assertEqual(turn.text, "")

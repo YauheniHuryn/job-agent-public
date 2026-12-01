@@ -91,10 +91,19 @@ _REMOTE = re.compile(
     r"home\s*office",
     re.IGNORECASE,
 )
-_CITY = re.compile(
-    r"\b(?:only|just|restrict to|in)\s+([A-Za-zÄÖÜäöüß][\wÄÖÜäöüß-]*)",
+_CONJ = r"(?:and|or|und|oder)"
+# A city token is one word. Conjunctions and "in" stay out so "Berlin and Hamburg"
+# and "Berlin and in Hamburg" both keep every city.
+_CITY_WORD = (
+    r"(?!(?:and|or|und|oder|in|the|a|an|jobs?|openings?|please)\b)"
+    r"[A-Za-zÄÖÜäöüß][\wÄÖÜäöüß-]*"
+)
+_CITY_SEP = rf"(?:\s*,\s*(?:{_CONJ}\s+)?|\s+{_CONJ}\s+)"
+_CITY_LIST = re.compile(
+    rf"\b(?:only|just|restrict\s+to|in)\s+({_CITY_WORD}(?:{_CITY_SEP}{_CITY_WORD})*)",
     re.IGNORECASE,
 )
+_CITY_SPLIT = re.compile(rf"\s*(?:,|\b{_CONJ}\b)\s*", re.IGNORECASE)
 
 
 class SearchBrief(BaseModel):
@@ -142,8 +151,9 @@ own words (Wirtschaftswissenschaften, Maschinenbau, Informatik). One field each.
 degree_fields empty when the CV names no field.
 If they say they only want internships / Werkstudent / Praktikum, set student_enabled true
 and fulltime_enabled false (and the reverse for only full-time).
-A named city means that city only. Set locations to that city, include_germany_wide
-false, and include_remote false. Do this for "jobs in Leipzig" as well as "only Leipzig".
+Every named city is in scope, and no other city is. Set locations to each city
+the notes name, include_germany_wide false, and include_remote false. Do this for
+"jobs in Leipzig" and for "jobs in Berlin and Hamburg", as well as "only Leipzig".
 Set include_germany_wide true only when the notes explicitly say anywhere in Germany,
 germany-wide, whole germany, deutschlandweit, or bundesweit. That does not turn remote on.
 Set include_remote true only when the notes explicitly include remote work from other
@@ -176,25 +186,37 @@ User notes:
 """
 
 
-def geography_from_notes(text: str) -> SearchBrief:
-    """City, Germany-wide, and remote flags stated in the text. No LLM.
+def _cities_from_notes(text: str) -> list[str]:
+    """Every city after in / only / just / restrict to. First spelling wins."""
+    found: list[str] = []
+    seen: set[str] = set()
+    for match in _CITY_LIST.finditer(text or ""):
+        for part in _CITY_SPLIT.split(match.group(1)):
+            name = part.strip()
+            if not name or name.lower() in _NOT_A_CITY:
+                continue
+            label = name[:1].upper() + name[1:]
+            key = fold(label)
+            if key in seen:
+                continue
+            seen.add(key)
+            found.append(label)
+    return found
 
-    A named city turns both flags off unless the same text explicitly asks
+
+def geography_from_notes(text: str) -> SearchBrief:
+    """Cities, Germany-wide, and remote flags stated in the text. No LLM.
+
+    Named cities turn both flags off unless the same text explicitly asks
     for Germany-wide or for remote roles from other cities.
     """
     raw = text or ""
     wide = bool(_GERMANY_WIDE.search(raw))
     remote = bool(_REMOTE.search(raw))
-    city = ""
-    for match in _CITY.finditer(raw):
-        name = match.group(1).strip()
-        if name.lower() in _NOT_A_CITY:
-            continue
-        city = name[:1].upper() + name[1:]
-        break
+    cities = _cities_from_notes(raw)
     brief = SearchBrief()
-    if city:
-        brief.locations = [city]
+    if cities:
+        brief.locations = cities
         brief.include_germany_wide = wide
         brief.include_remote = remote
     elif wide:
