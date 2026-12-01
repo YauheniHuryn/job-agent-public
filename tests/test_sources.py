@@ -359,9 +359,7 @@ class TestAdzunaCities(unittest.TestCase):
 
         client = RecordingClient()
         source = AdzunaSource(client=client)
-        source.secrets = SimpleNamespace(
-            has_adzuna=True, adzuna_app_id="id", adzuna_app_key="key"
-        )
+        source.secrets = SimpleNamespace(has_adzuna=True, adzuna_app_id="id", adzuna_app_key="key")
         profile = PROFILE.model_copy(deep=True)
         profile.tracks.student_enabled = False
         profile.search.fulltime_queries = ["Data Analyst"]
