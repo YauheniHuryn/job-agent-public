@@ -15,8 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 import requests
-
-from jobagent.config import load_profile, load_template_profile
+from jobagent.config import load_template_profile
 from jobagent.models import Job, Track
 from jobagent.normalize import classify_track, detect_remote
 from jobagent.sources.arbeitnow import ArbeitnowSource
@@ -298,9 +297,7 @@ class TestArbeitnow(unittest.TestCase):
     def test_master_keyword_can_match_the_description(self):
         posting = _fake("Research Associate")
         posting.description = "Work on neurotechnology and clinical data."
-        self.assertTrue(
-            self.source._relevant(posting, ["software"], ["neurotechnology"])
-        )
+        self.assertTrue(self.source._relevant(posting, ["software"], ["neurotechnology"]))
 
     def test_descriptions_are_stripped_of_html(self):
         for job in self.all_jobs():
@@ -325,9 +322,7 @@ class TestArbeitnow(unittest.TestCase):
 
     def test_remote_detected_from_location_string(self):
         """This entry has remote=false but 'Remote - Germany' as its location."""
-        entry = next(
-            e for e in self.payload["data"] if "Remote" in (e.get("location") or "")
-        )
+        entry = next(e for e in self.payload["data"] if "Remote" in (e.get("location") or ""))
         job = self.source._to_job(entry)
         self.assertFalse(job.remote)
         self.assertTrue(detect_remote(job))

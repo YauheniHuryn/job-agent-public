@@ -38,6 +38,5 @@ def sync_profile_toml(
         detail = (exc.stderr or b"").decode("utf-8", errors="replace").strip()
         raise RuntimeError(detail or f"gh secret set {SECRET_NAME} failed") from exc
     return (
-        f"Updated GitHub secret {SECRET_NAME} from {profile}. "
-        "git push does not update this secret."
+        f"Updated GitHub secret {SECRET_NAME} from {profile}. git push does not update this secret."
     )

@@ -7,10 +7,6 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from langchain_core.runnables import Runnable
-
 from jobagent import db
 from jobagent.brief import SearchBrief
 from jobagent.chat import (
@@ -20,7 +16,6 @@ from jobagent.chat import (
     ChatSession,
     ChatTurn,
     ProfileCard,
-    ensure_profile_card,
     apply_profile_edits,
     apply_scope,
     audit_filter_reasons,
@@ -28,6 +23,7 @@ from jobagent.chat import (
     build_profile_card,
     build_search_requirements,
     display_limit_from_text,
+    ensure_profile_card,
     ensure_scope,
     format_query_cost,
     list_scored_jobs,
@@ -42,6 +38,9 @@ from jobagent.chat import (
 from jobagent.config import load_profile, load_template_profile, save_profile
 from jobagent.models import Job, RubricScores, ScoredJob, Track, VisaVerdict
 from jobagent.normalize import dedupe_key
+from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.runnables import Runnable
 
 PROFILE = load_template_profile()
 
@@ -67,11 +66,28 @@ FAKE_STATE = {
             "company": "Acme",
             "location": "Berlin",
             "score": 74.0,
+            "fit_raw": 74.0,
+            "weighted_fit": 74.0,
             "url": "https://example.org/job",
             "reason": "BWL and analytics overlap",
             "track": "fulltime",
             "visa_state": "unknown",
             "visa_reason": "confirm sponsorship",
+            "visa_multiplier": 0.9,
+            "skills": 8,
+            "seniority": 7,
+            "domain": 8,
+            "language": 5,
+            "location_score": 9,
+            "factors": [
+                {"name": "skills", "grade": 8, "weight": 0.4, "points": 32.0},
+                {"name": "seniority", "grade": 7, "weight": 0.2, "points": 14.0},
+                {"name": "domain", "grade": 8, "weight": 0.2, "points": 16.0},
+                {"name": "language", "grade": 5, "weight": 0.1, "points": 5.0},
+                {"name": "location", "grade": 9, "weight": 0.1, "points": 9.0},
+            ],
+            "master_keyword": "",
+            "master_bump": 0.0,
         }
     ],
 }
@@ -236,6 +252,34 @@ class TestExplainAndSearch(unittest.TestCase):
         self.assertEqual(summary.top_titles, ["Data Analyst"])
         self.assertEqual(summary.scores, [74.0])
         self.assertTrue(any("unknown" in flag for flag in summary.visa_flags))
+        self.assertEqual(len(summary.jobs), 1)
+        job = summary.jobs[0]
+        self.assertEqual(job.title, "Data Analyst")
+        self.assertEqual(len(job.factors), 5)
+        self.assertAlmostEqual(sum(f.points for f in job.factors), 76.0, places=1)
+        self.assertEqual(job.factors[0].name, "skills")
+        self.assertEqual(job.factors[0].grade, 8)
+
+    def test_explain_recomputes_factors_from_grades_when_missing(self):
+        row = {
+            "title": "Analyst",
+            "score": 50.0,
+            "skills": 5,
+            "seniority": 5,
+            "domain": 5,
+            "language": 5,
+            "location_score": 5,
+        }
+        weights = {
+            "skills": 0.40,
+            "seniority": 0.20,
+            "domain": 0.20,
+            "language": 0.10,
+            "location": 0.10,
+        }
+        summary = summarize_results([row], weights=weights)
+        self.assertEqual(len(summary.jobs[0].factors), 5)
+        self.assertAlmostEqual(summary.jobs[0].weighted_fit or 0, 50.0, places=1)
 
     def test_search_jobs_stores_results_and_locked_profile(self):
         session = _session()
@@ -334,11 +378,7 @@ class TestAgentRouting(unittest.TestCase):
         self.assertIn("profile", turn.text.lower())
         self.assertGreaterEqual(turn.prompt_tokens, 0)
         self.assertIn("This query:", format_query_cost(turn))
-        tool_names = [
-            m.name
-            for m in session.messages
-            if isinstance(m, ToolMessage)
-        ]
+        tool_names = [m.name for m in session.messages if isinstance(m, ToolMessage)]
         self.assertIn("show_profile", tool_names)
 
     def test_remove_skill_calls_edit_profile(self):
@@ -378,9 +418,7 @@ class TestAgentRouting(unittest.TestCase):
             HumanMessage(content="who am I?"),
             AIMessage(
                 content="",
-                tool_calls=[
-                    {"name": "show_profile", "args": {}, "id": "1", "type": "tool_call"}
-                ],
+                tool_calls=[{"name": "show_profile", "args": {}, "id": "1", "type": "tool_call"}],
             ),
             ToolMessage(content="{}", name="show_profile", tool_call_id="1"),
             AIMessage(content="Done."),
@@ -433,11 +471,7 @@ class TestAgentRouting(unittest.TestCase):
                 ]
             )
             turn = run_turn(session, "only Berlin", model=model)
-        names = [
-            message.name
-            for message in session.messages
-            if isinstance(message, ToolMessage)
-        ]
+        names = [message.name for message in session.messages if isinstance(message, ToolMessage)]
         self.assertIn("set_scope", names)
         self.assertIn("list_scored", names)
         self.assertNotIn("search_jobs", names)
@@ -746,14 +780,18 @@ class TestGroundedTools(unittest.TestCase):
 
 class TestProfileCardFallback(unittest.TestCase):
     def test_prose_profile_answer_still_gets_the_card(self):
-        session = ChatSession(profile=PROFILE, overlay=PROFILE.model_copy(deep=True), cv_text="Python SQL")
+        session = ChatSession(
+            profile=PROFILE, overlay=PROFILE.model_copy(deep=True), cv_text="Python SQL"
+        )
         turn = ChatTurn(text="Here is your profile.")
         out = ensure_profile_card(session, "show me my profile", turn)
         self.assertEqual(out.tool_name, "show_profile")
         self.assertEqual(out.payload["name"], PROFILE.identity.name)
 
     def test_search_turn_is_not_replaced(self):
-        session = ChatSession(profile=PROFILE, overlay=PROFILE.model_copy(deep=True), cv_text="Python SQL")
+        session = ChatSession(
+            profile=PROFILE, overlay=PROFILE.model_copy(deep=True), cv_text="Python SQL"
+        )
         turn = ChatTurn(text="No jobs.", tool_name="search_jobs", payload={"results": []})
         out = ensure_profile_card(session, "show me my profile and jobs", turn)
         self.assertEqual(out.tool_name, "search_jobs")

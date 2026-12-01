@@ -3,7 +3,6 @@
 import os
 import tempfile
 import unittest
-from pathlib import Path
 
 from jobagent.brief import SearchBrief, concrete_skills
 from jobagent.config import PROFILE_PATH
@@ -31,9 +30,7 @@ class TestPeopleStore(unittest.TestCase):
         ada = add_from_cv(
             "Python Berlin Ada Lovelace",
             "ada.pdf",
-            brief_extractor=lambda cv, msgs: SearchBrief(
-                name="Ada Lovelace", home_city="Berlin"
-            ),
+            brief_extractor=lambda cv, msgs: SearchBrief(name="Ada Lovelace", home_city="Berlin"),
             skill_extractor=lambda cv: ["Python"],
         )
         bob = add_from_cv(

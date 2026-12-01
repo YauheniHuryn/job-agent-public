@@ -85,7 +85,7 @@ class Weights(BaseModel):
     degree: float = 0.0
 
     @model_validator(mode="after")
-    def _sums_to_one(self) -> "Weights":
+    def _sums_to_one(self) -> Weights:
         total = sum(self.as_dict().values())
         if abs(total - 1.0) > 1e-6:
             raise ValueError(f"[weights] must sum to 1.0, got {total:.4f}")
@@ -114,7 +114,7 @@ def weights_from_points(points: dict[str, int]) -> Weights:
         raise ValueError(f"weights must total 100, got {sum(values)}")
     fractions: dict[str, float] = {}
     running = 0.0
-    for name, value in zip(WEIGHT_NAMES[:-1], values[:-1]):
+    for name, value in zip(WEIGHT_NAMES[:-1], values[:-1], strict=True):
         fractions[name] = value / 100
         running += fractions[name]
     fractions[WEIGHT_NAMES[-1]] = round(1.0 - running, 10)
@@ -213,11 +213,7 @@ def _toml_atom(value: object) -> str:
     if isinstance(value, list):
         return "[" + ", ".join(_toml_atom(item) for item in value) + "]"
     text = str(value)
-    escaped = (
-        text.replace("\\", "\\\\")
-        .replace('"', '\\"')
-        .replace("\n", "\\n")
-    )
+    escaped = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
     return f'"{escaped}"'
 
 

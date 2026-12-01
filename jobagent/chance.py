@@ -108,7 +108,10 @@ def fit_calibration(conn: sqlite3.Connection, profile: Profile) -> Calibration:
     calib.a, calib.b, calib.fitted = float(beta[0]), float(beta[1]), True
     log.info(
         "Calibration fitted on %d outcomes (%d positive): p = sigmoid(%.2f*score/100 %+.2f)",
-        len(pairs), n_positive, calib.a, calib.b,
+        len(pairs),
+        n_positive,
+        calib.a,
+        calib.b,
     )
     return calib
 
@@ -138,9 +141,7 @@ def daily_chance(
     Returns (0-100, calibration, per-job p).
     """
     calibration = calibration or fit_calibration(conn, profile)
-    top = sorted(scored, key=lambda s: s.score, reverse=True)[
-        : profile.chance.applications_per_day
-    ]
+    top = sorted(scored, key=lambda s: s.score, reverse=True)[: profile.chance.applications_per_day]
 
     probabilities = []
     for item in top:

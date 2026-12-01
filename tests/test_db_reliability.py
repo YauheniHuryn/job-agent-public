@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobagent import db
-from jobagent.config import load_profile, load_template_profile
+from jobagent.config import load_template_profile
 from jobagent.models import Job, RubricScores, ScoredJob, Track, VisaVerdict
 from jobagent.normalize import dedupe_key
 from jobagent.pipeline import RunResult, filter_stage, ingest

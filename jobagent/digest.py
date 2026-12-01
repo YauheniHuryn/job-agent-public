@@ -251,5 +251,11 @@ def render_markdown(
             if item.job.url:
                 lines.append(f"          {item.job.url}")
             lines.append("")
-    lines.append(_render_footer(calibration, profile, len(scored)).replace("<b>", "").replace("</b>", "").replace("<i>", "").replace("</i>", ""))
+    lines.append(
+        _render_footer(calibration, profile, len(scored))
+        .replace("<b>", "")
+        .replace("</b>", "")
+        .replace("<i>", "")
+        .replace("</i>", "")
+    )
     return "\n".join(lines)

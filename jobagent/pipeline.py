@@ -41,7 +41,9 @@ class RunResult:
     scored_jobs: list[ScoredJob] = field(default_factory=list)
 
 
-def ingest(conn: sqlite3.Connection, profile: Profile, result: RunResult) -> list[tuple[Job, Track]]:
+def ingest(
+    conn: sqlite3.Connection, profile: Profile, result: RunResult
+) -> list[tuple[Job, Track]]:
     """Fetch from every available source and persist anything unseen."""
 
     def detail_cache(refnr: str) -> str | None:
@@ -96,15 +98,18 @@ def ingest(conn: sqlite3.Connection, profile: Profile, result: RunResult) -> lis
 
 
 def filter_stage(
-    conn: sqlite3.Connection, profile: Profile, candidates: list[tuple[Job, Track]], result: RunResult
+    conn: sqlite3.Connection,
+    profile: Profile,
+    candidates: list[tuple[Job, Track]],
+    result: RunResult,
 ) -> list[tuple[Job, Track]]:
     """Re-evaluate every unscored row so city or keyword edits can revive rejects."""
     db.clear_filter_reasons(conn)
     pool: dict[str, tuple[Job, Track]] = {}
     for job, track in candidates:
         pool[job.job_id] = (job, track if isinstance(track, Track) else Track(track))
-    for job, track in db.unscored_jobs(conn, include_filtered=True):
-        pool.setdefault(job.job_id, (job, Track(track)))
+    for job, track_name in db.unscored_jobs(conn, include_filtered=True):
+        pool.setdefault(job.job_id, (job, Track(track_name)))
     survivors, rejected = filters.apply_filters(list(pool.values()), profile)
     for job_id, reason in rejected.items():
         db.set_filter_reason(conn, job_id, reason)
@@ -183,12 +188,13 @@ def run(
         run_id = db.start_run(conn)
         try:
             if skip_ingest:
-                candidates = db.unscored_jobs(conn)
-                candidates = [(job, Track(track)) for job, track in candidates]
+                pending = db.unscored_jobs(conn)
             else:
                 ingest(conn, profile, result)
                 pending = db.unscored_jobs(conn)
-                candidates = [(job, Track(track)) for job, track in pending]
+            candidates: list[tuple[Job, Track]] = [
+                (job, track if isinstance(track, Track) else Track(track)) for job, track in pending
+            ]
 
             candidates = filter_stage(conn, profile, candidates, result)
             if track:
@@ -226,9 +232,7 @@ def run(
             )
             if not dry_run:
                 # Store the displayed order so `log-outcome <n>` resolves to a job.
-                db.save_digest_index(
-                    conn, date.today(), digest.ordered_job_ids(display, profile)
-                )
+                db.save_digest_index(conn, date.today(), digest.ordered_job_ids(display, profile))
             if send and not dry_run:
                 result.delivered = telegram.send(result.digest_text)
 

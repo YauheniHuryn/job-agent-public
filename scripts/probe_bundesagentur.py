@@ -93,10 +93,16 @@ def main() -> int:
                 "zeitarbeit": "false",
             },
         ),
-        ("v6 no zeitarbeit filter", f"{LEGACY_HOST}/pc/v6/jobs",
-         {"was": "Data Scientist", "wo": "Berlin", "size": 50, "page": 1}),
-        ("v4 app/jobs", f"{LEGACY_HOST}/pc/v4/app/jobs",
-         {"was": "Data Scientist", "wo": "Berlin", "size": 50}),
+        (
+            "v6 no zeitarbeit filter",
+            f"{LEGACY_HOST}/pc/v6/jobs",
+            {"was": "Data Scientist", "wo": "Berlin", "size": 50, "page": 1},
+        ),
+        (
+            "v4 app/jobs",
+            f"{LEGACY_HOST}/pc/v4/app/jobs",
+            {"was": "Data Scientist", "wo": "Berlin", "size": 50},
+        ),
     ]
     best_legacy = None
     for label, url, params in variants:
@@ -119,8 +125,10 @@ def main() -> int:
         )
         if resp.ok:
             token = resp.json().get("access_token")
-            print(f"  {'token request':<46} HTTP {resp.status_code}  "
-                  f"{'got a token' if token else 'no access_token in body'}")
+            print(
+                f"  {'token request':<46} HTTP {resp.status_code}  "
+                f"{'got a token' if token else 'no access_token in body'}"
+            )
         else:
             print(f"  {'token request':<46} HTTP {resp.status_code}  {resp.text[:160]}")
     except requests.RequestException as exc:

@@ -6,11 +6,14 @@
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+pip install -r requirements-dev.txt   # ruff + mypy for local CI checks
 cp .env.example .env
 cp profile/profile.toml.example profile/profile.toml
 ```
 
 Do **not** commit `.env`, `profile/profile.toml`, CV PDFs, `profile/cv_*.txt`, `data/`, or `*.gpg`.
+
+Docker is optional for the Streamlit UI and CLI (`docker compose up --build`). It does not replace the morning digest on GitHub Actions. See README “Quick start”.
 
 ## Tests
 
@@ -18,6 +21,17 @@ Behavioral tests load `profile/profile.toml.example` via `load_template_profile(
 
 ```bash
 python -m unittest discover -s tests -q
+```
+
+## Lint and types
+
+CI runs the same commands. Config lives in `pyproject.toml`.
+
+```bash
+ruff check jobagent tests ui scripts
+ruff format jobagent tests ui scripts          # apply formatting
+ruff format --check jobagent tests ui scripts  # CI mode
+mypy                                           # type-checks jobagent/ only
 ```
 
 ## Cloud digest

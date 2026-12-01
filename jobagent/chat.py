@@ -9,10 +9,11 @@ from __future__ import annotations
 import json
 import re
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
@@ -21,6 +22,9 @@ from langchain_core.tools import BaseTool, tool
 from langgraph.prebuilt import create_react_agent
 from pydantic import BaseModel, Field
 
+from . import db
+from . import llm as llm_mod
+from . import score as score_mod
 from .brief import (
     SearchBrief,
     apply_brief,
@@ -36,9 +40,6 @@ from .config import (
     load_secrets,
     save_profile,
 )
-from . import db
-from . import llm as llm_mod
-from . import score as score_mod
 from .filters import location_ok
 from .graph import serialize_scored
 from .models import Track
@@ -110,10 +111,36 @@ class SkillList(BaseModel):
     skills: list[str] = Field(default_factory=list)
 
 
+class ScoreFactor(BaseModel):
+    name: str
+    grade: int | None = None
+    weight: float = 0.0
+    points: float = 0.0
+
+
+class JobScoreExplain(BaseModel):
+    title: str = ""
+    company: str = ""
+    score: float = 0.0
+    fit_raw: float | None = None
+    weighted_fit: float | None = None
+    factors: list[ScoreFactor] = Field(default_factory=list)
+    master_keyword: str = ""
+    master_bump: float = 0.0
+    blockers: list[str] = Field(default_factory=list)
+    blocker_cap_applied: bool = False
+    reason: str = ""
+    visa_state: str = ""
+    visa_reason: str = ""
+    visa_multiplier: float = 1.0
+    visa_cap: int | None = None
+
+
 class ResultsSummary(BaseModel):
     count: int
     top_titles: list[str] = Field(default_factory=list)
     scores: list[float] = Field(default_factory=list)
+    jobs: list[JobScoreExplain] = Field(default_factory=list)
     visa_flags: list[str] = Field(default_factory=list)
     note: str = ""
 
@@ -175,7 +202,7 @@ If the user has not asked for jobs, do not call search_jobs.
 Never call search_jobs just to tighten the city or track of an existing shortlist. After a search, "only Berlin" or a similar narrower filter means set_scope (if geography) then list_scored.
 To list already-scored jobs from this person's database, call list_scored (optional city or track). Does not ingest or score.
 Search and list results always include scored jobs first seen in the last 3 days for the current scope, merged with any newly scored jobs, capped at 25 unless the user asked for another count (for example "show me 35").
-To recap the last search, including what the user asked for, call explain_results. Do not search again.
+To recap the last search — including per-factor grades, weights, and point contributions — call explain_results. Do not search again.
 If they ask why matching is empty, what was filtered, or rejection reasons, call audit_filters.
 If they ask how matching, embeddings, scoring, or ranking works, call how_matching. Do not invent the pipeline.
 Keep replies short. After a tool returns structured data, summarize in a few sentences; the UI already shows the card or job list.
@@ -184,9 +211,7 @@ Keep replies short. After a tool returns structured data, summarize in a few sen
 STORED_MATCHES_NOTE = (
     "No new jobs to score; showing scored matches from the last 3 days for this scope."
 )
-RECENT_MATCHES_NOTE = (
-    "Showing newly scored jobs merged with scored matches from the last 3 days."
-)
+RECENT_MATCHES_NOTE = "Showing newly scored jobs merged with scored matches from the last 3 days."
 
 SKILLS_PROMPT = """Extract a short list of concrete occupational skills and tools from this CV.
 Return skills as they would appear on a profile card (Python, SQL, Kellnerin, Archivarbeit).
@@ -568,7 +593,9 @@ def matching_explanation(session: ChatSession) -> dict[str, Any]:
         f"Each channel considers up to {overlay.scoring.embed_shortlist} rows.\n"
         "4. LLM-as-judge: one structured JSON rubric call per shortlisted job "
         f"(cap {overlay.scoring.max_llm_jobs_per_run} per run). Python weights the 0-10 "
-        "sub-scores. Already-scored rows are skipped — a second search does not re-judge them.\n"
+        "sub-scores (skills, seniority, domain, language, location, optional degree). "
+        "explain_results shows each factor's grade, weight share, and points. "
+        "Already-scored rows are skipped — a second search does not re-judge them.\n"
         "5. Results always merge newly scored jobs with already-scored jobs first seen "
         f"in the last {RECENT_RESULT_DAYS} days (same scope), then take the top "
         f"{DEFAULT_RESULT_LIMIT} unless the user asked for another count.\n"
@@ -679,7 +706,7 @@ def list_scored_jobs(
             if item.track is Track.FULLTIME and not overlay.tracks.fulltime_enabled:
                 continue
         score_mod.recompute(item, overlay)
-        rows.append(serialize_scored(item))
+        rows.append(serialize_scored(item, overlay.weights.as_dict()))
     rows.sort(key=lambda row: float(row.get("score") or 0), reverse=True)
     return rows[:limit]
 
@@ -694,6 +721,7 @@ def recompute_result_rows(session: ChatSession, rows: list[dict[str, Any]]) -> l
     if not ids:
         return list(rows)
     overlay = ensure_overlay(session)
+    weights = overlay.weights.as_dict()
     with db.connect(_session_db(session)) as conn:
         stored = {item.job.job_id: item for item in db.load_scored(conn, ids)}
     updated: list[dict[str, Any]] = []
@@ -703,7 +731,7 @@ def recompute_result_rows(session: ChatSession, rows: list[dict[str, Any]]) -> l
             updated.append(row)
             continue
         score_mod.recompute(item, overlay)
-        updated.append(serialize_scored(item))
+        updated.append(serialize_scored(item, weights))
     updated.sort(key=lambda row: float(row.get("score") or 0), reverse=True)
     return updated
 
@@ -739,9 +767,7 @@ def audit_filter_reasons(session: ChatSession) -> dict[str, Any]:
     payload = {
         "total_jobs": int(total),
         "scored": int(scored),
-        "reasons": [
-            {"reason": row["filter_reason"], "count": int(row["n"])} for row in rows
-        ],
+        "reasons": [{"reason": row["filter_reason"], "count": int(row["n"])} for row in rows],
         "scope": current_scope(session),
     }
     session.last_audit = payload
@@ -814,8 +840,86 @@ def apply_profile_edits(
     return build_profile_card(session)
 
 
+def _factors_from_row(row: dict[str, Any], weights: dict[str, float] | None) -> list[ScoreFactor]:
+    raw = row.get("factors")
+    if isinstance(raw, list) and raw:
+        out: list[ScoreFactor] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            out.append(
+                ScoreFactor(
+                    name=str(item.get("name") or ""),
+                    grade=item.get("grade"),
+                    weight=float(item.get("weight") or 0),
+                    points=float(item.get("points") or 0),
+                )
+            )
+        if out:
+            return out
+    if not weights:
+        return []
+    grades = {
+        "skills": row.get("skills"),
+        "seniority": row.get("seniority"),
+        "domain": row.get("domain"),
+        "language": row.get("language"),
+        "location": row.get("location_score"),
+        "degree": row.get("degree"),
+    }
+    if all(
+        grades[name] is None for name in ("skills", "seniority", "domain", "language", "location")
+    ):
+        return []
+    from .models import RubricScores
+
+    rubric = RubricScores(
+        skills=int(grades["skills"] if grades["skills"] is not None else 5),
+        seniority=int(grades["seniority"] if grades["seniority"] is not None else 5),
+        domain=int(grades["domain"] if grades["domain"] is not None else 5),
+        language=int(grades["language"] if grades["language"] is not None else 5),
+        location=int(grades["location"] if grades["location"] is not None else 5),
+        degree=int(grades["degree"]) if grades["degree"] is not None else None,
+    )
+    return [ScoreFactor(**factor) for factor in score_mod.score_factor_breakdown(rubric, weights)]
+
+
+def _job_explain_from_row(
+    row: dict[str, Any], weights: dict[str, float] | None = None
+) -> JobScoreExplain:
+    factors = _factors_from_row(row, weights)
+    weighted_fit = row.get("weighted_fit")
+    if weighted_fit is None and factors:
+        weighted_fit = round(sum(f.points for f in factors), 2)
+    master = str(row.get("master_keyword") or "")
+    bump = row.get("master_bump")
+    if bump is None:
+        bump = score_mod.MASTER_BUMP if master else 0.0
+    raw_blockers = row.get("blockers")
+    blockers_list: list[Any] = list(raw_blockers) if isinstance(raw_blockers, list) else []
+    return JobScoreExplain(
+        title=str(row.get("title") or ""),
+        company=str(row.get("company") or ""),
+        score=float(row.get("score") or 0),
+        fit_raw=float(row["fit_raw"]) if row.get("fit_raw") is not None else None,
+        weighted_fit=float(weighted_fit) if weighted_fit is not None else None,
+        factors=factors,
+        master_keyword=master,
+        master_bump=float(bump or 0),
+        blockers=[str(b) for b in blockers_list],
+        blocker_cap_applied=bool(row.get("blocker_cap_applied") or blockers_list),
+        reason=str(row.get("reason") or ""),
+        visa_state=str(row.get("visa_state") or ""),
+        visa_reason=str(row.get("visa_reason") or ""),
+        visa_multiplier=float(row.get("visa_multiplier") or 1.0),
+        visa_cap=int(row["visa_cap"]) if row.get("visa_cap") is not None else None,
+    )
+
+
 def summarize_results(
-    results: list[dict[str, Any]] | None, limit: int = 8
+    results: list[dict[str, Any]] | None,
+    limit: int = 8,
+    weights: dict[str, float] | None = None,
 ) -> ResultsSummary:
     rows = list(results or [])
     if not rows:
@@ -825,15 +929,18 @@ def summarize_results(
         )
     top = rows[:limit]
     visa_flags: list[str] = []
+    jobs: list[JobScoreExplain] = []
     for row in top:
         state = row.get("visa_state") or ""
         if state and state not in ("not_applicable", ""):
             title = row.get("title") or "untitled"
             visa_flags.append(f"{title}: {state}")
+        jobs.append(_job_explain_from_row(row, weights))
     return ResultsSummary(
         count=len(rows),
         top_titles=[str(row.get("title") or "") for row in top],
         scores=[float(row.get("score") or 0) for row in top],
+        jobs=jobs,
         visa_flags=visa_flags,
     )
 
@@ -854,7 +961,11 @@ def run_search(session: ChatSession, notes: str = "") -> dict[str, Any]:
 
     user_text = latest_user_text(session, notes)
     hints = geography_from_notes(user_text)
-    if hints.locations or hints.include_germany_wide is not None or hints.include_remote is not None:
+    if (
+        hints.locations
+        or hints.include_germany_wide is not None
+        or hints.include_remote is not None
+    ):
         apply_scope(
             session,
             locations=hints.locations or None,
@@ -880,14 +991,15 @@ def run_search(session: ChatSession, notes: str = "") -> dict[str, Any]:
         db_path=session.db_path or INTERACTIVE_DB_PATH,
         dry_run=session.dry_run,
     )
-    dumped = dict(state)
+    dumped: dict[str, Any] = dict(state)
     if dumped.get("brief"):
         session.brief = SearchBrief.model_validate(dumped["brief"])
     # Topic queries belong to this search. The chat scope already has the city.
     session.overlay = None
     session.profile_card = None
     session.overlay = ensure_overlay(session)
-    fresh = list(dumped.get("results") or [])
+    fresh_raw = dumped.get("results")
+    fresh: list[dict[str, Any]] = list(fresh_raw) if isinstance(fresh_raw, list) else []
     # Fetch a wide recent pool, then cut after merge so new + stored share one limit.
     stored = list_scored_jobs(
         session,
@@ -902,10 +1014,22 @@ def run_search(session: ChatSession, notes: str = "") -> dict[str, Any]:
         dumped["note"] = STORED_MATCHES_NOTE
     elif fresh and stored:
         dumped["note"] = RECENT_MATCHES_NOTE
-    fetched = int(dumped.get("fetched") or 0)
-    filtered = int(dumped.get("filtered") or 0)
-    kept = int(dumped.get("kept") or 0)
-    scored_n = int(dumped.get("scored") or 0)
+
+    def _as_int(value: object) -> int:
+        if isinstance(value, bool):
+            return int(value)
+        if isinstance(value, int):
+            return value
+        if isinstance(value, float):
+            return int(value)
+        if isinstance(value, str) and value.strip():
+            return int(value)
+        return 0
+
+    fetched = _as_int(dumped.get("fetched"))
+    filtered = _as_int(dumped.get("filtered"))
+    kept = _as_int(dumped.get("kept"))
+    scored_n = _as_int(dumped.get("scored"))
     dumped["status_line"] = (
         f"Fetched {fetched} · kept after filters {kept} · filtered {filtered} · "
         f"scored {scored_n} · showing {len(merged)} "
@@ -995,7 +1119,8 @@ def make_tools(session: ChatSession) -> list[BaseTool]:
         topics, city, and track. Notes are optional extra constraints.
         """
         state = run_search(session, notes)
-        summary = summarize_results(session.last_results)
+        overlay = ensure_overlay(session)
+        summary = summarize_results(session.last_results, weights=overlay.weights.as_dict())
         if state.get("note"):
             summary.note = str(state["note"])
         payload = {
@@ -1037,7 +1162,8 @@ def make_tools(session: ChatSession) -> list[BaseTool]:
             recent_days=RECENT_RESULT_DAYS,
         )
         session.last_listed = rows
-        summary = summarize_results(rows)
+        overlay = ensure_overlay(session)
+        summary = summarize_results(rows, weights=overlay.weights.as_dict())
         payload = {
             **summary.model_dump(),
             "results": rows,
@@ -1050,11 +1176,13 @@ def make_tools(session: ChatSession) -> list[BaseTool]:
 
     @tool
     def explain_results() -> str:
-        """Summarize the last search: the brief, top titles, scores, and visa flags.
+        """Summarize the last search with per-factor score contributions.
 
-        Does not fetch new jobs. Call this to recap what the user asked for.
+        Includes titles, final scores, each dimension's 0-10 grade, weight share,
+        and points, plus master-keyword bump and visa. Does not fetch new jobs.
         """
-        summary = summarize_results(session.last_results)
+        overlay = ensure_overlay(session)
+        summary = summarize_results(session.last_results, weights=overlay.weights.as_dict())
         payload = summary.model_dump()
         if session.brief is not None:
             payload["search_brief"] = format_search_brief(session.brief)
@@ -1145,11 +1273,7 @@ def parse_turn(session: ChatSession, messages: list[BaseMessage]) -> ChatTurn:
 
     payload: Any = None
     if tool_name in ("show_profile", "edit_profile"):
-        payload = (
-            session.profile_card.model_dump()
-            if session.profile_card is not None
-            else None
-        )
+        payload = session.profile_card.model_dump() if session.profile_card is not None else None
     elif tool_name == "show_search_requirements":
         payload = (
             session.last_requirements.model_dump()
@@ -1161,7 +1285,10 @@ def parse_turn(session: ChatSession, messages: list[BaseMessage]) -> ChatTurn:
     elif tool_name == "list_scored":
         payload = {"results": list(session.last_listed), "count": len(session.last_listed)}
     elif tool_name == "explain_results":
-        payload = summarize_results(session.last_results).model_dump()
+        overlay = ensure_overlay(session)
+        payload = summarize_results(
+            session.last_results, weights=overlay.weights.as_dict()
+        ).model_dump()
         if session.brief is not None:
             payload["search_brief"] = format_search_brief(session.brief)
     elif tool_name == "set_scope":
@@ -1222,9 +1349,7 @@ def run_turn(
     )
     session.messages = list(result["messages"])
     turn = parse_turn(session, session.messages)
-    turn.prompt_tokens = (
-        llm_mod.USAGE.prompt_tokens - before[0] + callback.prompt_tokens
-    )
+    turn.prompt_tokens = llm_mod.USAGE.prompt_tokens - before[0] + callback.prompt_tokens
     turn.completion_tokens = (
         llm_mod.USAGE.completion_tokens - before[1] + callback.completion_tokens
     )

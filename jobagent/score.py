@@ -250,7 +250,9 @@ def build_score_reason(
         return f"Formal blocker: {blockers[0][:80]}"
     parts: list[str] = []
     parts.append(
-        _grade_word(rubric.skills, "strong skill overlap", "partial skill overlap", "weak skill overlap")
+        _grade_word(
+            rubric.skills, "strong skill overlap", "partial skill overlap", "weak skill overlap"
+        )
     )
     if rubric.degree is not None:
         parts.append(
@@ -263,6 +265,67 @@ def build_score_reason(
         parts.append(f"master keyword {master_keyword}")
     text = "; ".join(parts) + "."
     return text[:160]
+
+
+def score_factor_breakdown(rubric: RubricScores, weights: dict[str, float]) -> list[dict[str, Any]]:
+    """Per-dimension grade, renormalized weight, and points toward weighted fit.
+
+    Same active-weight rules as ``RubricScores.weighted``. Points sum to the
+    pre-bump fit (before master keyword, blockers, and visa).
+    """
+    grades: dict[str, int] = {
+        "skills": rubric.skills,
+        "seniority": rubric.seniority,
+        "domain": rubric.domain,
+        "language": rubric.language,
+        "location": rubric.location,
+    }
+    active = {name: float(weights[name]) for name in weights if name in grades}
+    if "degree" in weights and rubric.degree is not None:
+        grades["degree"] = rubric.degree
+        active["degree"] = float(weights["degree"])
+    total = sum(active.values())
+    if total <= 0:
+        return []
+    factors: list[dict[str, Any]] = []
+    for name, weight in active.items():
+        share = weight / total
+        grade = grades[name]
+        factors.append(
+            {
+                "name": name,
+                "grade": grade,
+                "weight": round(share, 4),
+                "points": round(10.0 * share * grade, 2),
+            }
+        )
+    return factors
+
+
+def explain_scored(scored: ScoredJob, weights: dict[str, float]) -> dict[str, Any]:
+    """Structured score story for explain_results / serialized cards."""
+    rubric = scored.rubric
+    factors = score_factor_breakdown(rubric, weights) if rubric else []
+    weighted_fit = round(sum(float(f["points"]) for f in factors), 2)
+    matched = scored.master_keyword or ""
+    master_bump = MASTER_BUMP if matched else 0.0
+    blockers = rubric.hard_blockers() if rubric else []
+    visa_v = scored.visa
+    return {
+        "weighted_fit": weighted_fit,
+        "factors": factors,
+        "master_keyword": matched,
+        "master_bump": master_bump,
+        "blockers": blockers,
+        "blocker_cap_applied": bool(blockers),
+        "fit_raw": scored.fit_raw,
+        "score": scored.score,
+        "visa_state": visa_v.state if visa_v else "",
+        "visa_reason": visa_v.reason if visa_v else "",
+        "visa_multiplier": visa_v.multiplier if visa_v else 1.0,
+        "visa_cap": visa_v.cap if visa_v else None,
+        "reason": rubric.reason if rubric else "",
+    }
 
 
 def finish_score(
@@ -359,9 +422,7 @@ def score_job(
         if retry is not None:
             rubric = retry
             incomplete = _extraction_incomplete(rubric, description)
-    scored = finish_score(
-        job, track, profile, rubric, cosine=cosine, incomplete_extract=incomplete
-    )
+    scored = finish_score(job, track, profile, rubric, cosine=cosine, incomplete_extract=incomplete)
     return scored
 
 

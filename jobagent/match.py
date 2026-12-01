@@ -160,7 +160,7 @@ def resolve_posting(url: str, pasted: str) -> tuple[str, str]:
 
 def _title_from(text: str) -> str:
     line = " ".join((text or "").strip().split())
-    return (line[:120] or "Job posting")
+    return line[:120] or "Job posting"
 
 
 _ANALYSIS = ("data analytics", "data analysis", "datenanalyse", "datenanalysen", "data science")
@@ -189,7 +189,9 @@ def degree_gloss(degree: str) -> str:
     if re.search(r"\bbwl\b", folded) or "betriebswirtschaft" in folded:
         notes.append("Betriebswirtschaftslehre, a business degree (Wirtschaftswissenschaften)")
     if re.search(r"\bmba\b", folded) or "master of business administration" in folded:
-        notes.append("Master of Business Administration, a business degree (Betriebswirtschaftslehre)")
+        notes.append(
+            "Master of Business Administration, a business degree (Betriebswirtschaftslehre)"
+        )
     if not notes:
         return degree
     return f"{degree} — {'; '.join(notes)}"
@@ -371,9 +373,7 @@ def revise_missing_item(item: str, covered: list[str]) -> tuple[str, str]:
     if not parts:
         return "keep", item
     kept = [
-        part
-        for part in parts
-        if not any(keyword_matches(fold(part), skill) for skill in covered)
+        part for part in parts if not any(keyword_matches(fold(part), skill) for skill in covered)
     ]
     if not kept:
         return "move", item
@@ -451,9 +451,7 @@ def extract_job_profile(description: str) -> JobProfile | None:
     )
 
 
-def compare_profiles(
-    profile: Profile, cv_text: str, job: JobProfile
-) -> ProfileComparison | None:
+def compare_profiles(profile: Profile, cv_text: str, job: JobProfile) -> ProfileComparison | None:
     prompt = COMPARE_PROMPT.format(
         job_profile=job.model_dump_json(),
         cv_profile=cv_profile_text(profile),
@@ -515,7 +513,12 @@ def match_posting(
     )
     rubric = llm.complete_json(prompt, RubricScores, schema_name="job_fit")
     if rubric is None:
-        return {"error": "Scoring failed.", "job": job_profile.model_dump(), "met": met, "missing": missing}
+        return {
+            "error": "Scoring failed.",
+            "job": job_profile.model_dump(),
+            "met": met,
+            "missing": missing,
+        }
     scored = finish_score(job, track, profile, rubric)
     return {
         "title": job.title,

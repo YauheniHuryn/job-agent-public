@@ -148,7 +148,9 @@ def assess(
 
     if _SPONSOR_POSITIVE.search(text) or (rubric and rubric.mentions_visa_sponsorship):
         return VisaVerdict(
-            state="likely", multiplier=1.0, reason="posting mentions sponsorship or relocation support"
+            state="likely",
+            multiplier=1.0,
+            reason="posting mentions sponsorship or relocation support",
         )
 
     size = _employer_size(job)

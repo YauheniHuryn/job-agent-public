@@ -93,9 +93,7 @@ class HttpClient:
                 return None
 
         self._consecutive_failures += 1
-        self.last_transport_error = (
-            f"request failed after {self.retries} attempts: {url}"
-        )
+        self.last_transport_error = f"request failed after {self.retries} attempts: {url}"
         if self._consecutive_failures >= self.max_consecutive_failures:
             raise SourceUnavailable(
                 f"{self._consecutive_failures} consecutive request failures, last was {url}"

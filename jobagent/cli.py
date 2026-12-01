@@ -60,10 +60,14 @@ def cmd_run(args: argparse.Namespace) -> int:
         skip_ingest=args.skip_ingest,
         track=track,
     )
-    print(f"\nfetched={result.fetched} new={result.new} filtered_out={result.filtered} "
-          f"shortlisted={result.shortlisted} scored={result.scored}")
-    print(f"chance={result.chance}/100 rolling={result.rolling} "
-          f"cost=${result.cost_usd:.4f} delivered={result.delivered}")
+    print(
+        f"\nfetched={result.fetched} new={result.new} filtered_out={result.filtered} "
+        f"shortlisted={result.shortlisted} scored={result.scored}"
+    )
+    print(
+        f"chance={result.chance}/100 rolling={result.rolling} "
+        f"cost=${result.cost_usd:.4f} delivered={result.delivered}"
+    )
     if result.errors:
         print("\nerrors:")
         for err in result.errors:
@@ -93,9 +97,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     # Total fetch failure gets a non-zero exit so the systemd timer retries; a
     # partial failure that still produced a usable digest counts as success.
     # An empty successful page is not a failure — only recorded source errors are.
-    fetch_errors = [
-        err for err in result.errors if not err.lower().startswith("scoring failed")
-    ]
+    fetch_errors = [err for err in result.errors if not err.lower().startswith("scoring failed")]
     if fetch_errors and result.fetched == 0 and not args.skip_ingest:
         print("\nEvery source was unreachable; exiting non-zero so the timer can retry.")
         return 1
@@ -144,9 +146,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
             params,
         ).fetchall()
         total_where = "WHERE track = ?" if track else ""
-        total = conn.execute(
-            f"SELECT COUNT(*) n FROM jobs {total_where}", params
-        ).fetchone()["n"]
+        total = conn.execute(f"SELECT COUNT(*) n FROM jobs {total_where}", params).fetchone()["n"]
         scope = f" ({track.value} track)" if track else ""
         print(f"{total} postings stored{scope}; rejection reasons:\n")
         for row in rows:
@@ -178,12 +178,10 @@ def cmd_log_outcome(args: argparse.Namespace) -> int:
         job_id, error = db.resolve_digest_ref(
             conn, args.job, date.fromisoformat(args.day) if args.day else None
         )
-        if error:
-            print(error)
+        if error or not job_id:
+            print(error or f"Could not resolve '{args.job}'.")
             return 2
-        row = conn.execute(
-            "SELECT title, company FROM jobs WHERE job_id = ?", (job_id,)
-        ).fetchone()
+        row = conn.execute("SELECT title, company FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
         if not row:
             print(f"No stored posting with job_id '{job_id}'.")
             return 2
@@ -312,8 +310,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         print(f"  copy it: cp {ROOT / 'profile' / 'profile.toml.example'} {PROFILE_PATH}")
     else:
         print("profile.toml: loaded")
-    print(f"  weights sum to 1.0, tracks: student={profile.tracks.student_enabled} "
-          f"fulltime={profile.tracks.fulltime_enabled}")
+    print(
+        f"  weights sum to 1.0, tracks: student={profile.tracks.student_enabled} "
+        f"fulltime={profile.tracks.fulltime_enabled}"
+    )
     places = ", ".join(profile.search.locations) or "(none)"
     print(
         f"  search: locations=[{places}] "
@@ -323,7 +323,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     print(f"  needs_sponsorship={profile.visa.needs_sponsorship}")
     if profile.experience.degree:
         print(f"  degree (soft boost): {profile.experience.degree}")
-    print(f"  Blue Card threshold in effect: {profile.applicable_blue_card_threshold():,.2f} EUR/yr")
+    print(
+        f"  Blue Card threshold in effect: {profile.applicable_blue_card_threshold():,.2f} EUR/yr"
+    )
     print(
         "  cloud digest: after editing profile.toml run "
         "./scripts/sync-profile-secret.sh (git push does not update PROFILE_TOML)"
@@ -332,7 +334,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     print(f"  model={secrets.openai_model} embed={secrets.openai_embed_model}")
     if not secrets.has_openai:
         ok = False
-    print(f"Telegram: {'configured' if secrets.has_telegram else 'not set (digest will not send; Streamlit still works)'}")
+    print(
+        f"Telegram: {'configured' if secrets.has_telegram else 'not set (digest will not send; Streamlit still works)'}"
+    )
     print(f"Adzuna: {'configured' if secrets.has_adzuna else 'not configured (source skipped)'}")
 
     pdf = cv_mod.find_cv_pdf()
@@ -431,7 +435,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     _setup_logging(args.verbose)
-    return args.func(args)
+    result = args.func(args)
+    return int(result) if result is not None else 0
 
 
 if __name__ == "__main__":

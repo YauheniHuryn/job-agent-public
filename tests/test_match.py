@@ -3,7 +3,7 @@
 import unittest
 from unittest import mock
 
-from jobagent.config import load_profile, load_template_profile, weights_from_points
+from jobagent.config import load_template_profile, weights_from_points
 from jobagent.match import page_text, resolve_posting, usable_page_text
 from jobagent.models import Job, RubricScores, Track
 from jobagent.score import finish_score

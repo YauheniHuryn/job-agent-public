@@ -13,11 +13,12 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
-from jobagent import chance as chance_mod, db, digest, score
-from jobagent.config import load_profile, load_template_profile
+from jobagent import chance as chance_mod
+from jobagent import db, digest, score
+from jobagent.config import load_template_profile
 from jobagent.models import Job, RubricScores, ScoredJob, Track, VisaVerdict
-from jobagent.notify.telegram import split_message
 from jobagent.normalize import dedupe_key
+from jobagent.notify.telegram import split_message
 
 PROFILE = load_template_profile()
 BODY = "Python, SQL und maschinelles Lernen fuer unser Team in Berlin. " * 10
@@ -186,9 +187,7 @@ class TestResolution(DigestIndexTestCase):
         yesterday = date.today() - timedelta(days=1)
         db.save_digest_index(self.conn, yesterday, ["demo:old"])
         self.seed_index()
-        self.assertEqual(
-            db.resolve_digest_ref(self.conn, "1", day=yesterday), ("demo:old", None)
-        )
+        self.assertEqual(db.resolve_digest_ref(self.conn, "1", day=yesterday), ("demo:old", None))
 
     def test_rerunning_the_day_replaces_rather_than_appends(self):
         self.seed_index()
@@ -212,9 +211,7 @@ class TestLogOutcomeCli(DigestIndexTestCase):
         from jobagent.cli import build_parser, cmd_log_outcome
 
         items = [self.make_scored("ft1", "Data Scientist", Track.FULLTIME, 9)]
-        db.save_digest_index(
-            self.conn, date.today(), digest.ordered_job_ids(items, PROFILE)
-        )
+        db.save_digest_index(self.conn, date.today(), digest.ordered_job_ids(items, PROFILE))
 
         args = build_parser().parse_args(["log-outcome", "1", "--status", "sent"])
         with mock.patch("jobagent.cli.db.connect") as connect:

@@ -35,9 +35,7 @@ class Usage:
 
     @property
     def cost_usd(self) -> float:
-        return estimate_cost_usd(
-            self.prompt_tokens, self.completion_tokens, self.embed_tokens
-        )
+        return estimate_cost_usd(self.prompt_tokens, self.completion_tokens, self.embed_tokens)
 
     def snapshot(self) -> tuple[int, int, int]:
         return (self.prompt_tokens, self.completion_tokens, self.embed_tokens)
@@ -45,9 +43,7 @@ class Usage:
 
 def estimate_cost_usd(prompt: int, completion: int, embed: int = 0) -> float:
     return (
-        prompt * PRICE_IN_PER_M
-        + completion * PRICE_OUT_PER_M
-        + embed * PRICE_EMBED_PER_M
+        prompt * PRICE_IN_PER_M + completion * PRICE_OUT_PER_M + embed * PRICE_EMBED_PER_M
     ) / 1_000_000
 
 

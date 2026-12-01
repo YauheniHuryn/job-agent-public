@@ -25,7 +25,7 @@ Every surviving posting receives a **match score from 0 to 100**. It appears in 
 5. **Compute skills and degree grades**:
    - Skills are the covered share of concrete required tools and subjects on a 0–10 scale. Soft traits are excluded; known equivalents such as Data Analytics and Datenanalyse are handled.
    - Degree is 10 for an exact or expanded field match. Otherwise the two field names are embedded: cosine ≥0.82 gives 8, ≥0.70 gives 5, and lower cosine gives 2. If the posting names no field, or the embed call fails, the model's degree grade remains (failure is not treated as a mismatch).
-6. **Weight the grades** — Python combines skills, seniority, domain, language, location, and optional degree. If degree is missing on an older stored row, that weight is omitted and the others are renormalized. With the example profile:
+6. **Weight the grades** — Python combines skills, seniority, domain, language, location, and optional degree. If degree is missing on an older stored row, that weight is omitted and the others are renormalized. Chat **`explain_results`** shows each factor's grade, renormalized weight, and points toward the fit. With the example profile:
 
 ```text
 10 × (0.36×skills + 0.18×seniority + 0.18×domain + 0.08×degree + 0.10×language + 0.10×location)
@@ -60,27 +60,85 @@ A clone has the code only. `.env`, `profile/profile.toml`, CV files, and `data/`
 
 ## Quick start
 
-Python 3.12+, an [OpenAI API key](https://platform.openai.com/api-keys). Optional: Telegram bot for the morning message. For CV PDFs, install `poppler-utils` (`pdftotext`) or rely on the `pypdf` package in `requirements.txt`. Run these from the `job-agent` directory you just cloned.
+Python 3.12+ and an [OpenAI API key](https://platform.openai.com/api-keys). Optional: Telegram bot for the morning message. CV PDFs work with `pdftotext` (poppler) or the bundled `pypdf` fallback. Personal files (`.env`, `profile/profile.toml`, CV, `data/`) stay on your machine — they are not in git.
+
+### 1. Shared prep (Linux, macOS, Windows)
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env          # set OPENAI_API_KEY
+cp .env.example .env
 cp profile/profile.toml.example profile/profile.toml
-# drop a CV PDF in the repo root or in profile/
-# or set JOBAGENT_CV_TEXT in .env
-.venv/bin/python -m jobagent.cli doctor
-.venv/bin/python -m jobagent.cli run --no-send
+```
+
+Edit `.env` and set `OPENAI_API_KEY`. Optionally drop a CV PDF in `profile/` or set `JOBAGENT_CV_TEXT` in `.env`.
+
+On Windows, if `cp` is missing, copy the files in Explorer or PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+Copy-Item profile\profile.toml.example profile\profile.toml
 ```
 
 Edit `profile/profile.toml` (queries, city, tracks, optional degree and degree fields). Changing `[weights]` does not require another rubric grading call: `jobagent rescore` reapplies the stored sub-scores and may use a small field-embedding call when degree fields do not match by wording.
 
-### Local chat UI
+### 2. Native install
+
+**Linux**
 
 ```bash
-.venv/bin/python -m streamlit run ui/app.py
+sudo apt install -y python3-venv poppler-utils   # poppler optional; pypdf is a fallback
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python -m jobagent.cli doctor
+python -m jobagent.cli run --no-send
+python -m streamlit run ui/app.py
 ```
+
+**macOS**
+
+```bash
+brew install poppler   # optional
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python -m jobagent.cli doctor
+python -m jobagent.cli run --no-send
+python -m streamlit run ui/app.py
+```
+
+**Windows (PowerShell)**
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python -m jobagent.cli doctor
+python -m jobagent.cli run --no-send
+python -m streamlit run ui/app.py
+```
+
+If poppler is not installed, PDF text still works through `pypdf`. Streamlit opens at `http://localhost:8501`.
+
+### 3. Docker (optional)
+
+Same personal files on the host. The image only ships Python, dependencies, and `pdftotext`. `.env`, `profile/`, and `data/` are mounted and are not baked into the image. The morning Telegram digest still runs on GitHub Actions in a private repo, not in this container.
+
+Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) (macOS and Windows) or Docker Engine (Linux), then from the repo root:
+
+```bash
+docker compose up --build
+```
+
+Open `http://localhost:8501`. CLI inside the same image:
+
+```bash
+docker compose run --rm ui python -m jobagent.cli doctor
+docker compose run --rm ui python -m jobagent.cli run --no-send
+```
+
+Put a CV PDF in `profile/` so the container can see it (that folder is mounted).
+
+### Local chat UI
 
 Upload a CV PDF to add a person. The app extracts a profile and concrete skills, then gives that person a private database and any number of chats. Uploading the same CV again creates another person; it does not replace the existing one.
 
@@ -143,7 +201,7 @@ Type these in the box. The model is supposed to call the tool in the second colu
 | `Only Berlin.` (after a search) | `set_scope`, then `list_scored` | Berlin cards first seen in the last 3 days. Not a second ingest |
 | `Show me 35 best suitable jobs in Berlin.` | `search_jobs` (or `list_scored`) | Same 3-day merge, top 35 by score for this request |
 | `Why were jobs filtered out?` | `audit_filters` | Counts of `filter_reason` (location, keywords, title, …) |
-| `What were the top scores?` | `explain_results` | Recap of the last shortlist, including the brief of what you asked for. No new fetch |
+| `What were the top scores?` / `How was this score computed?` | `explain_results` | Recap of the last shortlist with per-factor grades (0–10), weight shares, and point contributions, plus master-keyword bump and visa. Includes the brief of what you asked for. No new fetch |
 
 `set_scope` only changes geography (`locations`, Germany-wide, remote). It does not fetch jobs. Already-scored rows are not sent to the rubric again on a normal search; use the sidebar **Regrade last 3 days** when you want fresh skills/degree extracts for recent stored jobs.
 
@@ -200,6 +258,8 @@ jobagent/
 profile/profile.toml      Cron and CLI profile (gitignored; copy the .example)
 .github/workflows/daily.yml   Morning cloud run
 scripts/                  systemd timer, cloud enable, encrypted DB sync
+Dockerfile                Optional Streamlit/CLI image (Python 3.12 + poppler)
+docker-compose.yml        Mounts .env, profile/, and data/ from the host
 tests/                    One module per area (pipeline, chat, visa, UI, …)
 ```
 
@@ -269,7 +329,7 @@ boards → hard filters → embed shortlist → rubric JSON → Python skills/de
 ```
 
 - **Morning path:** `jobagent run` / GitHub Actions `daily.yml` → `data/jobs.db` + Telegram. Profile from `profile.toml` or `PROFILE_TOML`.
-- **Chat path:** Streamlit → `jobagent.graph` / tools in `chat.py` → per-person DB under `data/people/`. Same scoring math; separate state.
+- **Chat path:** Streamlit → `jobagent.graph` / tools in `chat.py` → per-person DB under `data/people/`. Same scoring math; separate state. `explain_results` returns weighted factor contributions for the last shortlist.
 - **Model vs Python:** the model fills a schema (skills lists, grades, salary/visa facts). Python owns the final 0–100 number, degree cosine grades, weights, caps, and visa multipliers.
 - **Cost caps:** embed shortlist size and `scoring.max_llm_jobs_per_run` (default 25). Already-scored jobs are reused unless you regrade.
 
@@ -294,6 +354,14 @@ Never commit `.env`, `profile/profile.toml`, CV PDFs, `profile/cv_*.txt`, or `da
 
 ## Tests
 
+CI runs unit tests, **Ruff** (lint + format check), and **Mypy** (on `jobagent/`). Locally:
+
 ```bash
+pip install -r requirements-dev.txt
 .venv/bin/python -m unittest discover -s tests -q
+.venv/bin/ruff check jobagent tests ui scripts
+.venv/bin/ruff format --check jobagent tests ui scripts
+.venv/bin/mypy
 ```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full contributor workflow.

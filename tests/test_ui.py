@@ -7,10 +7,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from streamlit.testing.v1 import AppTest
-
 from jobagent.brief import SearchBrief
 from jobagent.chat import ChatTurn
+from streamlit.testing.v1 import AppTest
 
 APP = Path(__file__).resolve().parents[1] / "ui" / "app.py"
 
@@ -59,9 +58,7 @@ def _upload_and_chat(at, message: str):
     with mock.patch("jobagent.people.extract_brief", return_value=brief):
         with mock.patch("jobagent.people.extract_skills", return_value=["Python", "SQL"]):
             with mock.patch("jobagent.cv.extract_pdf_text", return_value="BWL Python SQL"):
-                at.sidebar.file_uploader[0].set_value(
-                    ("cv.pdf", PDF, "application/pdf")
-                )
+                at.sidebar.file_uploader[0].set_value(("cv.pdf", PDF, "application/pdf"))
                 at.run()
     at.chat_input[0].set_value(message).run()
     return at
@@ -109,9 +106,7 @@ class TestStreamlitChat(unittest.TestCase):
         with mock.patch("jobagent.people.extract_brief", return_value=brief):
             with mock.patch("jobagent.people.extract_skills", return_value=["Python", "SQL"]):
                 with mock.patch("jobagent.cv.extract_pdf_text", return_value="BWL Python SQL"):
-                    at.sidebar.file_uploader[0].set_value(
-                        ("cv.pdf", PDF, "application/pdf")
-                    )
+                    at.sidebar.file_uploader[0].set_value(("cv.pdf", PDF, "application/pdf"))
                     at.run()
         captions = " ".join(str(c.value) for c in at.sidebar.caption)
         self.assertNotIn("Degree boost:", captions)
@@ -126,9 +121,7 @@ class TestStreamlitChat(unittest.TestCase):
         with mock.patch("jobagent.people.extract_brief", return_value=brief):
             with mock.patch("jobagent.people.extract_skills", return_value=["Python", "SQL"]):
                 with mock.patch("jobagent.cv.extract_pdf_text", return_value="BWL Python SQL"):
-                    at.sidebar.file_uploader[0].set_value(
-                        ("cv.pdf", PDF, "application/pdf")
-                    )
+                    at.sidebar.file_uploader[0].set_value(("cv.pdf", PDF, "application/pdf"))
                     at.run()
         at.sidebar.radio[0].set_value("cv-job matcher").run()
         self.assertFalse(at.exception)

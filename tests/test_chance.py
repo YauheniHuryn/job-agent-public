@@ -12,7 +12,7 @@ from jobagent.chance import (
     fit_calibration,
     resolved_outcomes,
 )
-from jobagent.config import load_profile, load_template_profile
+from jobagent.config import load_template_profile
 from jobagent.models import Job, OutcomeStatus, RubricScores, ScoredJob, Track
 
 PROFILE = load_template_profile()

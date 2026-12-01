@@ -6,11 +6,12 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from jobagent import chance as chance_mod, db, digest
-from jobagent.config import load_profile, load_template_profile
+from jobagent import chance as chance_mod
+from jobagent import db, digest
+from jobagent.config import load_template_profile
 from jobagent.models import Job, RubricScores, ScoredJob, Track, VisaVerdict
 from jobagent.normalize import dedupe_key
-from jobagent.pipeline import RunResult, run
+from jobagent.pipeline import run
 
 PROFILE = load_template_profile()
 BODY = "Python SQL analytics for our Berlin team. " * 15
@@ -29,9 +30,7 @@ def _scored(source_id: str, score: float, track: Track = Track.FULLTIME) -> Scor
     return ScoredJob(
         job=job,
         track=track,
-        rubric=RubricScores(
-            skills=8, seniority=7, domain=7, language=8, location=10, reason="fit"
-        ),
+        rubric=RubricScores(skills=8, seniority=7, domain=7, language=8, location=10, reason="fit"),
         fit_raw=score,
         visa=VisaVerdict(state="not_applicable", reason=""),
         score=score,

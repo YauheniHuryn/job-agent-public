@@ -2,7 +2,7 @@ import math
 import unittest
 from unittest import mock
 
-from jobagent.config import load_profile, load_template_profile
+from jobagent.config import load_template_profile
 from jobagent.filters import apply_filters, filter_reason
 from jobagent.models import Job, RubricScores, Track
 from jobagent.notify.telegram import split_message
@@ -53,9 +53,7 @@ class TestFilters(unittest.TestCase):
 
         outside = posting.model_copy(update={"location": "München"})
         self.assertTrue(
-            filter_reason(outside, Track.FULLTIME, profile).startswith(
-                "location_out_of_scope"
-            )
+            filter_reason(outside, Track.FULLTIME, profile).startswith("location_out_of_scope")
         )
         profile.tracks.fulltime_enabled = False
         self.assertEqual(
@@ -87,7 +85,9 @@ class TestFilters(unittest.TestCase):
         reason = filter_reason(job(location="München"), Track.FULLTIME, strict)
         self.assertTrue(reason.startswith("location_out_of_scope"), reason)
         remote = job(location="München", remote=True)
-        self.assertTrue(filter_reason(remote, Track.FULLTIME, strict).startswith("location_out_of_scope"))
+        self.assertTrue(
+            filter_reason(remote, Track.FULLTIME, strict).startswith("location_out_of_scope")
+        )
         strict.search.include_remote = True
         self.assertIsNone(filter_reason(remote, Track.FULLTIME, strict))
 
@@ -111,18 +111,43 @@ class TestFilters(unittest.TestCase):
 class TestScoringMath(unittest.TestCase):
     def test_weighted_sum_matches_hand_calculation(self):
         rubric = RubricScores(skills=8, seniority=7, domain=8, language=5, location=9)
-        weights = {"skills": 0.40, "seniority": 0.20, "domain": 0.20, "language": 0.10, "location": 0.10}
+        weights = {
+            "skills": 0.40,
+            "seniority": 0.20,
+            "domain": 0.20,
+            "language": 0.10,
+            "location": 0.10,
+        }
         # 10 * (3.2 + 1.4 + 1.6 + 0.5 + 0.9) = 76.0
         self.assertAlmostEqual(rubric.weighted(weights), 76.0, places=6)
+
+    def test_factor_breakdown_points_sum_to_weighted_fit(self):
+        from jobagent.score import score_factor_breakdown
+
+        rubric = RubricScores(skills=5, seniority=5, domain=5, language=5, location=5)
+        weights = {
+            "skills": 0.40,
+            "seniority": 0.20,
+            "domain": 0.20,
+            "language": 0.10,
+            "location": 0.10,
+        }
+        factors = score_factor_breakdown(rubric, weights)
+        self.assertEqual(len(factors), 5)
+        total = sum(f["points"] for f in factors)
+        self.assertAlmostEqual(total, 50.0, places=2)
+        self.assertAlmostEqual(total, rubric.weighted(weights), places=2)
+        by_name = {f["name"]: f for f in factors}
+        self.assertEqual(by_name["skills"]["grade"], 5)
+        self.assertAlmostEqual(by_name["skills"]["weight"], 0.4, places=4)
+        self.assertAlmostEqual(by_name["skills"]["points"], 20.0, places=2)
 
     def test_perfect_and_zero_bounds(self):
         weights = PROFILE.weights.as_dict()
         perfect = RubricScores(
             skills=10, seniority=10, domain=10, language=10, location=10, degree=10
         )
-        zero = RubricScores(
-            skills=0, seniority=0, domain=0, language=0, location=0, degree=0
-        )
+        zero = RubricScores(skills=0, seniority=0, domain=0, language=0, location=0, degree=0)
         self.assertAlmostEqual(perfect.weighted(weights), 100.0, places=6)
         self.assertAlmostEqual(zero.weighted(weights), 0.0, places=6)
 
@@ -144,7 +169,11 @@ class TestHardBlockers(unittest.TestCase):
 
     def rubric(self, *disqualifiers: str) -> RubricScores:
         return RubricScores(
-            skills=8, seniority=4, domain=8, language=9, location=10,
+            skills=8,
+            seniority=4,
+            domain=8,
+            language=9,
+            location=10,
             disqualifiers=list(disqualifiers),
         )
 
@@ -210,10 +239,13 @@ class TestHardBlockers(unittest.TestCase):
             "Führerschein Klasse B",
             "Mehrjährige Berufserfahrung",
         )
-        self.assertEqual(rubric.hard_blockers(), [
-            "Monatliche Reisebereitschaft von 2-4 Tagen innerhalb Deutschlands",
-            "Führerschein Klasse B",
-        ])
+        self.assertEqual(
+            rubric.hard_blockers(),
+            [
+                "Monatliche Reisebereitschaft von 2-4 Tagen innerhalb Deutschlands",
+                "Führerschein Klasse B",
+            ],
+        )
 
     def test_soft_disqualifiers_no_longer_cap_the_score(self):
         rubric = self.rubric("3+ years of experience")
@@ -226,7 +258,13 @@ class TestHardBlockers(unittest.TestCase):
 
 class TestDegreeBoost(unittest.TestCase):
     def test_empty_degree_drops_the_weight(self):
-        weights = {"skills": 0.40, "seniority": 0.20, "domain": 0.20, "language": 0.10, "location": 0.10}
+        weights = {
+            "skills": 0.40,
+            "seniority": 0.20,
+            "domain": 0.20,
+            "language": 0.10,
+            "location": 0.10,
+        }
         rubric = RubricScores(skills=8, seniority=7, domain=8, language=5, location=9, degree=0)
         self.assertAlmostEqual(rubric.weighted(weights), 76.0, places=6)
 
@@ -235,8 +273,12 @@ class TestDegreeBoost(unittest.TestCase):
         rubric = RubricScores(skills=10, seniority=10, domain=10, language=10, location=10)
         self.assertIsNone(rubric.degree)
         weights = {
-            "skills": 0.36, "seniority": 0.18, "domain": 0.18,
-            "degree": 0.08, "language": 0.10, "location": 0.10,
+            "skills": 0.36,
+            "seniority": 0.18,
+            "domain": 0.18,
+            "degree": 0.08,
+            "language": 0.10,
+            "location": 0.10,
         }
         self.assertAlmostEqual(rubric.weighted(weights), 100.0, places=6)
         with_five = RubricScores(
@@ -245,8 +287,14 @@ class TestDegreeBoost(unittest.TestCase):
         self.assertNotAlmostEqual(rubric.weighted(weights), with_five.weighted(weights))
 
     def test_degree_mismatch_ranks_below_unspecified(self):
-        weights = {"skills": 0.36, "seniority": 0.18, "domain": 0.18,
-                   "degree": 0.08, "language": 0.10, "location": 0.10}
+        weights = {
+            "skills": 0.36,
+            "seniority": 0.18,
+            "domain": 0.18,
+            "degree": 0.08,
+            "language": 0.10,
+            "location": 0.10,
+        }
         aligned = RubricScores(skills=8, seniority=5, domain=8, language=10, location=10, degree=9)
         mismatch = RubricScores(skills=8, seniority=5, domain=8, language=10, location=10, degree=2)
         self.assertGreater(aligned.weighted(weights), mismatch.weighted(weights))
@@ -399,9 +447,7 @@ class TestExtractedGrades(unittest.TestCase):
     def test_empty_lists_leave_the_model_grades(self):
         from jobagent.score import finish_score
 
-        rubric = RubricScores(
-            skills=8, seniority=5, domain=8, language=10, location=10, degree=7
-        )
+        rubric = RubricScores(skills=8, seniority=5, domain=8, language=10, location=10, degree=7)
         scored = finish_score(job(), Track.STUDENT, self._profile(), rubric)
         self.assertEqual(scored.rubric.degree, 7)
         self.assertEqual(scored.rubric.skills, 8)
@@ -479,7 +525,7 @@ class TestTelegramSplit(unittest.TestCase):
         self.assertEqual(split_message("hello"), ["hello"])
 
     def test_splits_on_blank_lines_within_limit(self):
-        blocks = ["block %d %s" % (i, "x" * 200) for i in range(40)]
+        blocks = [f"block {i} {'x' * 200}" for i in range(40)]
         chunks = split_message("\n\n".join(blocks), limit=1000)
         self.assertGreater(len(chunks), 1)
         for chunk in chunks:

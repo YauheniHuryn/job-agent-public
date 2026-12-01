@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobagent.brief import SearchBrief, apply_brief, geography_from_notes
-from jobagent.config import load_profile, load_template_profile
+from jobagent.config import load_template_profile
 from jobagent.graph import build_graph, run_interactive
 from jobagent.models import Job, ScoredJob, Track
 

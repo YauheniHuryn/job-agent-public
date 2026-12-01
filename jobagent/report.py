@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections import defaultdict
+from contextlib import suppress
 from datetime import date
 
 from .config import Profile
@@ -101,10 +102,10 @@ def build(conn: sqlite3.Connection, profile: Profile) -> dict:
 
         german = "unstated"
         if row["subscores"]:
-            try:
-                german = (json.loads(row["subscores"]) or {}).get("german_level_required") or "unstated"
-            except json.JSONDecodeError:
-                pass
+            with suppress(json.JSONDecodeError):
+                german = (json.loads(row["subscores"]) or {}).get(
+                    "german_level_required"
+                ) or "unstated"
         by_german.add(str(german), responded)
 
     return {
@@ -140,8 +141,7 @@ def render(data: dict, profile: Profile) -> str:
         f"Human responses: {data['responded']}"
         + (f"   Response rate: {rate:.0f}%" if rate is not None else ""),
         "",
-        "Status counts: "
-        + ", ".join(f"{k}={v}" for k, v in sorted(data["status_counts"].items())),
+        "Status counts: " + ", ".join(f"{k}={v}" for k, v in sorted(data["status_counts"].items())),
         "",
     ]
 
@@ -172,5 +172,7 @@ def render(data: dict, profile: Profile) -> str:
             "chance uses the assumed base response rate from profile.toml."
         )
     else:
-        lines.append("Enough resolved outcomes to calibrate; the daily chance is fitted to this data.")
+        lines.append(
+            "Enough resolved outcomes to calibrate; the daily chance is fitted to this data."
+        )
     return "\n".join(lines)

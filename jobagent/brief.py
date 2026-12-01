@@ -37,12 +37,53 @@ _STUDENT_TRACK = re.compile(
 )
 _FULLTIME_TRACK = re.compile(r"\b(?:full[-\s]?time|vollzeit)\b", re.IGNORECASE)
 _TOPIC_STOP = {
-    "find", "me", "jobs", "job", "openings", "opening", "please", "show", "search",
-    "for", "some", "which", "contain", "containing", "something", "about", "related",
-    "student", "students", "werkstudent", "praktikum", "internship", "internships",
-    "full", "time", "fulltime", "vollzeit", "only", "just", "can", "whole",
-    "germany", "deutschland", "wide", "anywhere", "remote", "not", "necessary",
-    "across", "and", "with", "your", "roles", "role", "from", "that", "this",
+    "find",
+    "me",
+    "jobs",
+    "job",
+    "openings",
+    "opening",
+    "please",
+    "show",
+    "search",
+    "for",
+    "some",
+    "which",
+    "contain",
+    "containing",
+    "something",
+    "about",
+    "related",
+    "student",
+    "students",
+    "werkstudent",
+    "praktikum",
+    "internship",
+    "internships",
+    "full",
+    "time",
+    "fulltime",
+    "vollzeit",
+    "only",
+    "just",
+    "can",
+    "whole",
+    "germany",
+    "deutschland",
+    "wide",
+    "anywhere",
+    "remote",
+    "not",
+    "necessary",
+    "across",
+    "and",
+    "with",
+    "your",
+    "roles",
+    "role",
+    "from",
+    "that",
+    "this",
 }
 _REMOTE = re.compile(
     r"include remote|including remote|remote from other|remote too|"
@@ -208,7 +249,8 @@ def topic_phrases(text: str) -> list[str]:
     for part in re.split(r"[,;/]|\band\b", body):
         words = re.findall(r"[A-Za-zÄÖÜäöüß][\wÄÖÜäöüß-]*", part)
         content = [
-            word for word in words
+            word
+            for word in words
             if fold(word) not in _TOPIC_STOP and fold(word) not in cities and len(fold(word)) > 2
         ]
         if not content:
@@ -506,9 +548,7 @@ def apply_brief(base: Profile, brief: SearchBrief) -> Profile:
                 overlay.search.fulltime_queries, topics
             )
         if overlay.tracks.student_enabled:
-            overlay.search.student_queries = _merge_queries(
-                overlay.search.student_queries, topics
-            )
+            overlay.search.student_queries = _merge_queries(overlay.search.student_queries, topics)
         keys = topic_keywords(topics)
         if keys:
             overlay.filters.require_keyword_any = keys

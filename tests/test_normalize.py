@@ -42,7 +42,9 @@ class TestTitles(unittest.TestCase):
 
     def test_dedupe_key_ignores_gender_marker_and_case(self):
         a = job(title="Data Scientist (m/w/d)", company="ACME GmbH", location="Berlin, 10115")
-        b = job(source_id="2", title="data scientist", company="acme gmbh", location="Berlin, 10115")
+        b = job(
+            source_id="2", title="data scientist", company="acme gmbh", location="Berlin, 10115"
+        )
         self.assertEqual(dedupe_key(a), dedupe_key(b))
 
     def test_dedupe_key_separates_different_employers(self):

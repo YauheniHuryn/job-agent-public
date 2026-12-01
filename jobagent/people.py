@@ -5,14 +5,22 @@ from __future__ import annotations
 import json
 import os
 import re
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from pydantic import BaseModel, Field
 
 from .brief import SearchBrief, apply_brief, concrete_skills, extract_brief, search_keywords
-from .chat import ChatScope, ChatSession, ProfileCard, extract_skills, fresh_scope, scope_from_profile
+from .chat import (
+    ChatScope,
+    ChatSession,
+    ProfileCard,
+    extract_skills,
+    fresh_scope,
+    scope_from_profile,
+)
 from .config import (
     PEOPLE_DIR,
     Profile,
@@ -97,7 +105,9 @@ def load_roster() -> Roster:
     for child in sorted(root.iterdir()):
         meta_path = child / "meta.json"
         if meta_path.exists():
-            roster.people.append(PersonMeta.model_validate_json(meta_path.read_text(encoding="utf-8")))
+            roster.people.append(
+                PersonMeta.model_validate_json(meta_path.read_text(encoding="utf-8"))
+            )
     if roster.people:
         roster.active = roster.people[0].id
     return roster
@@ -203,7 +213,7 @@ def add_from_cv(
     meta = PersonMeta(
         id=person_id,
         name=overlay.identity.name,
-        created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        created_at=datetime.now(UTC).isoformat(timespec="seconds"),
     )
     (directory / "meta.json").write_text(meta.model_dump_json(indent=2), encoding="utf-8")
     (directory / "cv.txt").write_text(cv_text, encoding="utf-8")
@@ -284,7 +294,7 @@ def _write_new_chat(directory: Path, chat_id: str, title: str, scope: ChatScope)
     return ChatMeta(
         id=chat_id,
         title=title,
-        created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        created_at=datetime.now(UTC).isoformat(timespec="seconds"),
     )
 
 
@@ -346,7 +356,9 @@ def activate_chat(person_id: str, chat_id: str) -> None:
         _save_index(directory, index)
 
 
-def _read_chat(directory: Path, chat_id: str) -> tuple[ChatScope, list[dict[str, Any]], dict[str, Any] | None, list[Any]]:
+def _read_chat(
+    directory: Path, chat_id: str
+) -> tuple[ChatScope, list[dict[str, Any]], dict[str, Any] | None, list[Any]]:
     folder = _chat_folder(directory, chat_id)
     scope = ChatScope.model_validate_json((folder / "scope.json").read_text(encoding="utf-8"))
     log: list[dict[str, Any]] = []
@@ -362,13 +374,19 @@ def _read_chat(directory: Path, chat_id: str) -> tuple[ChatScope, list[dict[str,
 def load_person(person_id: str, chat_id: str | None = None) -> PersonRecord:
     directory = person_directory(person_id)
     meta = PersonMeta.model_validate_json((directory / "meta.json").read_text(encoding="utf-8"))
-    cv_text = (directory / "cv.txt").read_text(encoding="utf-8") if (directory / "cv.txt").exists() else ""
+    cv_text = (
+        (directory / "cv.txt").read_text(encoding="utf-8")
+        if (directory / "cv.txt").exists()
+        else ""
+    )
     overlay = load_profile(directory / "overlay.toml")
     _ensure_chat_layout(directory, overlay)
     overlay = load_profile(directory / "overlay.toml")
     card = None
     if (directory / "card.json").exists():
-        card = ProfileCard.model_validate_json((directory / "card.json").read_text(encoding="utf-8"))
+        card = ProfileCard.model_validate_json(
+            (directory / "card.json").read_text(encoding="utf-8")
+        )
     index = _load_index(directory)
     chosen = chat_id or index.active
     if not any(item.id == chosen for item in index.chats):
@@ -448,9 +466,13 @@ def persist_session(session: ChatSession, log: list[dict[str, Any]] | None = Non
     folder = _chat_folder(directory, chat_id)
     folder.mkdir(parents=True, exist_ok=True)
     if session.scope is None and (folder / "scope.json").exists():
-        session.scope = ChatScope.model_validate_json((folder / "scope.json").read_text(encoding="utf-8"))
+        session.scope = ChatScope.model_validate_json(
+            (folder / "scope.json").read_text(encoding="utf-8")
+        )
     if session.scope is not None:
-        (folder / "scope.json").write_text(session.scope.model_dump_json(indent=2), encoding="utf-8")
+        (folder / "scope.json").write_text(
+            session.scope.model_dump_json(indent=2), encoding="utf-8"
+        )
     if log is not None:
         (folder / "log.json").write_text(json.dumps(log, indent=2), encoding="utf-8")
     if session.last_state is not None:

@@ -171,9 +171,7 @@ def select_jobs(
         )
 
     cv_pool = sorted(jobs, key=lambda job: cv_scores[job.job_id], reverse=True)[:pool_n]
-    intent_pool = sorted(
-        jobs, key=lambda job: intent_scores[job.job_id], reverse=True
-    )[:pool_n]
+    intent_pool = sorted(jobs, key=lambda job: intent_scores[job.job_id], reverse=True)[:pool_n]
     master_pool = sorted(
         (job for job in jobs if _master_hit(job, profile)),
         key=lambda job: max(cv_scores[job.job_id], intent_scores[job.job_id]),

@@ -6,7 +6,6 @@ import unittest
 from unittest import mock
 
 import requests
-
 from jobagent.notify import telegram
 
 
@@ -65,7 +64,11 @@ class TestDiscoverChats(unittest.TestCase):
     def test_duplicate_updates_collapse_to_one_chat(self):
         payload = {
             "ok": True,
-            "result": [_update(42, username="a"), _update(42, username="a"), _update(7, title="Grp")],
+            "result": [
+                _update(42, username="a"),
+                _update(42, username="a"),
+                _update(7, title="Grp"),
+            ],
         }
         with mock.patch("requests.get", return_value=FakeResponse(payload=payload)):
             chats, _ = telegram.discover_chats("123:good")

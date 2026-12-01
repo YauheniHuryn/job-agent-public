@@ -9,12 +9,11 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, TypedDict, cast
 
 from langgraph.graph import END, START, StateGraph
 
-from . import db
-from . import pipeline
+from . import db, pipeline
 from .brief import apply_brief, bind_user_request, extract_brief, user_message_from
 from .config import INTERACTIVE_DB_PATH, Profile, load_profile
 from .models import ScoredJob, Track
@@ -36,10 +35,14 @@ class SearchState(TypedDict, total=False):
     scored: int
 
 
-def serialize_scored(item: ScoredJob) -> dict[str, Any]:
+def serialize_scored(item: ScoredJob, weights: dict[str, float] | None = None) -> dict[str, Any]:
+    from .score import explain_scored
+
     job = item.job
     rubric = item.rubric
     visa = item.visa
+    weight_map = weights if weights is not None else {}
+    explained = explain_scored(item, weight_map) if weight_map or rubric else {}
     return {
         "job_id": job.job_id,
         "title": job.title,
@@ -48,6 +51,7 @@ def serialize_scored(item: ScoredJob) -> dict[str, Any]:
         "url": job.url,
         "track": item.track.value,
         "score": item.score,
+        "fit_raw": item.fit_raw,
         "reason": rubric.reason if rubric else "",
         "skills": rubric.skills if rubric else None,
         "seniority": rubric.seniority if rubric else None,
@@ -57,7 +61,14 @@ def serialize_scored(item: ScoredJob) -> dict[str, Any]:
         "degree": rubric.degree if rubric else None,
         "visa_state": visa.state if visa else "",
         "visa_reason": visa.reason if visa else "",
+        "visa_multiplier": visa.multiplier if visa else 1.0,
+        "visa_cap": visa.cap if visa else None,
         "master_keyword": item.master_keyword,
+        "factors": explained.get("factors") or [],
+        "weighted_fit": explained.get("weighted_fit"),
+        "master_bump": explained.get("master_bump") or 0.0,
+        "blockers": explained.get("blockers") or [],
+        "blocker_cap_applied": bool(explained.get("blocker_cap_applied")),
     }
 
 
@@ -120,11 +131,12 @@ def build_graph(
             )
         from . import llm as llm_mod
 
+        weights = overlay.weights.as_dict()
         return {
             "scored": result.scored,
             "errors": list(state.get("errors") or []) + result.errors,
             "cost_usd": llm_mod.USAGE.cost_usd,
-            "results": [serialize_scored(item) for item in scored],
+            "results": [serialize_scored(item, weights) for item in scored],
         }
 
     def present(state: SearchState) -> dict[str, Any]:
@@ -166,4 +178,7 @@ def run_interactive(
     dry_run: bool = False,
 ) -> SearchState:
     app = build_graph(profile=profile, db_path=db_path, dry_run=dry_run)
-    return app.invoke({"cv_text": cv_text, "messages": messages, "errors": []})
+    return cast(
+        SearchState,
+        app.invoke({"cv_text": cv_text, "messages": messages, "errors": []}),
+    )

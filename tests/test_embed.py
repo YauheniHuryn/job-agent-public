@@ -5,11 +5,9 @@ import unittest
 from unittest import mock
 
 import numpy as np
-
 from jobagent import embed
-from jobagent.config import load_profile, load_template_profile
+from jobagent.config import load_template_profile
 from jobagent.models import Job
-
 
 PROFILE = load_template_profile()
 
@@ -76,7 +74,9 @@ class TestMultiChannelSelection(unittest.TestCase):
         self.assertEqual(ids[5:10], [f"intent-{index}" for index in range(5)])
         self.assertEqual(ids[10:], [f"cv-{index}" for index in range(15)])
         # The stored similarity remains the CV cosine, even for an intent reservation.
-        self.assertAlmostEqual(selected[5][1], embed.cosine(np.array([0.1, 0.99]), np.array([1, 0])))
+        self.assertAlmostEqual(
+            selected[5][1], embed.cosine(np.array([0.1, 0.99]), np.array([1, 0]))
+        )
 
     def test_unused_master_slots_are_backfilled(self):
         jobs = [_job("intent", index) for index in range(5)] + [

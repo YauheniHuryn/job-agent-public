@@ -1,0 +1,14 @@
+# Personal files stay on the host: .env, profile/, data/.
+# Morning Telegram digest stays on GitHub Actions (private repo), not this compose file.
+
+services:
+  ui:
+    build: .
+    ports:
+      - "8501:8501"
+    env_file:
+      - .env
+    volumes:
+      - ./profile:/app/profile
+      - ./data:/app/data
+    working_dir: /app

@@ -17,8 +17,8 @@ import sqlite3
 import subprocess
 from pathlib import Path
 
-from .config import CV_EN_PATH, CV_TEXT_PATH, ROOT
 from . import db
+from .config import CV_EN_PATH, CV_TEXT_PATH, ROOT
 from .normalize import collapse_whitespace
 
 log = logging.getLogger(__name__)

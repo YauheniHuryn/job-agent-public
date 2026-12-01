@@ -30,15 +30,15 @@ def _fresh_chat():
         config_mod = importlib.reload(config_mod)
         reloaded_config = True
 
-    import jobagent.llm as llm_mod
-    import jobagent.embed as embed_mod
     import jobagent.brief as brief_mod
-    import jobagent.filters as filters_mod
-    import jobagent.models as models_mod
-    import jobagent.visa as visa_mod
     import jobagent.db as db_mod
-    import jobagent.score as score_mod
+    import jobagent.embed as embed_mod
+    import jobagent.filters as filters_mod
+    import jobagent.llm as llm_mod
+    import jobagent.models as models_mod
     import jobagent.pipeline as pipeline_mod
+    import jobagent.score as score_mod
+    import jobagent.visa as visa_mod
 
     # An old ScoredJob ignores master_keyword. Reloading models without visa
     # makes visa return a VisaVerdict the new ScoredJob will not accept.
@@ -53,10 +53,11 @@ def _fresh_chat():
     elif not hasattr(score_mod, "finish_score"):
         importlib.reload(score_mod)
     import jobagent.match as match_mod
+
     if model_stale or visa_stale:
         importlib.reload(match_mod)
-    import jobagent.graph as graph_mod
     import jobagent.chat as chat_mod
+    import jobagent.graph as graph_mod
 
     def _accepts(func: Any, name: str) -> bool:
         try:
@@ -110,10 +111,10 @@ def _fresh_chat():
 
 
 chat_mod = _fresh_chat()
+from jobagent import people as people_mod
 from jobagent.chat import ChatSession
 from jobagent.config import load_secrets
 from jobagent.cv import extract_pdf_text
-from jobagent import people as people_mod
 
 st.set_page_config(page_title="job-agent", layout="wide")
 st.title("German job search")
@@ -183,7 +184,10 @@ def _refresh_open_scores() -> None:
         )
         session.last_results = list(session.last_state["results"])
     for entry in st.session_state.get("log") or []:
-        if entry.get("role") != "assistant" or entry.get("tool") not in ("search_jobs", "list_scored"):
+        if entry.get("role") != "assistant" or entry.get("tool") not in (
+            "search_jobs",
+            "list_scored",
+        ):
             continue
         payload = entry.get("payload")
         if isinstance(payload, dict) and isinstance(payload.get("results"), list):
@@ -323,9 +327,7 @@ with st.sidebar:
                     saved.weights = weights_from_points(
                         {name: int(st.session_state[f"w_{name}"]) for name in WEIGHT_NAMES}
                     )
-                    saved.experience.degree = str(
-                        st.session_state.get("degree_text") or ""
-                    ).strip()
+                    saved.experience.degree = str(st.session_state.get("degree_text") or "").strip()
                 saved.filters.master_keywords = []
                 saved.experience.degree_fields = parse_field_list(
                     st.session_state.get("degree_fields_text", "")
@@ -367,10 +369,9 @@ session.student_enabled = student
 session.fulltime_enabled = fulltime
 session.dry_run = dry_run
 if session.scope is not None and session.person_id:
-    tracks_changed = (
-        session.scope.student_enabled != bool(student)
-        or session.scope.fulltime_enabled != bool(fulltime)
-    )
+    tracks_changed = session.scope.student_enabled != bool(
+        student
+    ) or session.scope.fulltime_enabled != bool(fulltime)
     session.scope.student_enabled = bool(student)
     session.scope.fulltime_enabled = bool(fulltime)
     if tracks_changed:
@@ -468,15 +469,12 @@ def _render_search_requirements(card: dict[str, Any]) -> None:
                 "**Locations:** " + (", ".join(card.get("locations") or []) or "—"),
                 f"**Remote:** {'yes' if card.get('include_remote') else 'no'}",
                 f"**Germany-wide:** {'yes' if card.get('include_germany_wide') else 'no'}",
-                "**Full-time queries:** "
-                + (", ".join(card.get("fulltime_queries") or []) or "—"),
-                "**Student queries:** "
-                + (", ".join(card.get("student_queries") or []) or "—"),
+                "**Full-time queries:** " + (", ".join(card.get("fulltime_queries") or []) or "—"),
+                "**Student queries:** " + (", ".join(card.get("student_queries") or []) or "—"),
                 f"**Degree:** {card.get('degree') or '—'}",
                 "**Degree fields:** " + (", ".join(card.get("degree_fields") or []) or "—"),
                 f"**Weights:** {weight_line}",
-                "**Master keywords:** "
-                + (", ".join(card.get("master_keywords") or []) or "—"),
+                "**Master keywords:** " + (", ".join(card.get("master_keywords") or []) or "—"),
             ]
         )
     )
@@ -543,6 +541,63 @@ def _render_explain(payload: dict[str, Any] | None) -> None:
     brief = payload.get("search_brief")
     if isinstance(brief, str) and brief.strip():
         st.info(brief)
+    note = payload.get("note")
+    if isinstance(note, str) and note.strip() and not payload.get("jobs"):
+        st.write(note)
+    jobs = payload.get("jobs")
+    if isinstance(jobs, list) and jobs:
+        for job in jobs:
+            if not isinstance(job, dict):
+                continue
+            title = job.get("title") or "untitled"
+            company = job.get("company") or ""
+            score = float(job.get("score") or 0)
+            header = f"**{score:.0f} · {title}**"
+            if company:
+                header += f" — {company}"
+            st.markdown(header)
+            factors = job.get("factors") or []
+            if factors:
+                lines = []
+                for factor in factors:
+                    if not isinstance(factor, dict):
+                        continue
+                    name = factor.get("name") or "?"
+                    grade = factor.get("grade")
+                    weight = float(factor.get("weight") or 0)
+                    points = float(factor.get("points") or 0)
+                    lines.append(
+                        f"- `{name}` grade {grade}/10 · weight {weight:.0%} · **{points:.1f} pts**"
+                    )
+                st.markdown("\n".join(lines))
+                weighted = job.get("weighted_fit")
+                if weighted is not None:
+                    st.caption(f"Weighted fit (before bump/visa): {float(weighted):.1f}")
+            bump = float(job.get("master_bump") or 0)
+            master = job.get("master_keyword") or ""
+            if bump and master:
+                st.caption(f"Master keyword +{bump:.0f}: {master}")
+            if job.get("blocker_cap_applied") and job.get("blockers"):
+                st.caption("Blockers: " + ", ".join(str(b) for b in job["blockers"]))
+            visa_state = job.get("visa_state") or ""
+            if visa_state and visa_state not in ("not_applicable", ""):
+                mult = job.get("visa_multiplier")
+                cap = job.get("visa_cap")
+                bits = [f"visa {visa_state}"]
+                if mult is not None and float(mult) != 1.0:
+                    bits.append(f"×{float(mult):.2f}")
+                if cap is not None:
+                    bits.append(f"cap {cap}")
+                reason = job.get("visa_reason") or ""
+                if reason:
+                    bits.append(reason)
+                st.caption(" · ".join(bits))
+            reason = job.get("reason") or ""
+            if reason:
+                st.write(reason)
+            st.divider()
+        return
+    # audit_filters / set_scope / legacy explain payloads
     st.json(payload)
 
 

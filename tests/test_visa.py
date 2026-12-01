@@ -1,6 +1,6 @@
 import unittest
 
-from jobagent.config import load_profile, load_template_profile
+from jobagent.config import load_template_profile
 from jobagent.models import Job, RubricScores, Track
 from jobagent.visa import apply_verdict, assess, parse_public_sector_salary
 

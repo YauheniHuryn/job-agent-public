@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobagent import db
-from jobagent.config import load_profile, load_template_profile
+from jobagent.config import load_template_profile
 from jobagent.models import Job, RubricScores, ScoredJob, Track, VisaVerdict
 from jobagent.normalize import dedupe_key
 from jobagent.score import regrade_recent
@@ -37,9 +37,7 @@ def _store(conn, job: Job, *, first_seen: str, score: float = 50.0) -> None:
     item = ScoredJob(
         job=job,
         track=Track.FULLTIME,
-        rubric=RubricScores(
-            skills=5, seniority=5, domain=5, language=5, location=10, reason="old"
-        ),
+        rubric=RubricScores(skills=5, seniority=5, domain=5, language=5, location=10, reason="old"),
         fit_raw=score,
         visa=VisaVerdict(state="not_applicable", reason=""),
         score=score,
@@ -55,8 +53,12 @@ class TestRegradeRecent(unittest.TestCase):
             old = make_job(source_id="old")
             now = datetime.now()
             with db.connect(path) as conn:
-                _store(conn, recent, first_seen=(now - timedelta(days=1)).isoformat(timespec="seconds"))
-                _store(conn, old, first_seen=(now - timedelta(days=10)).isoformat(timespec="seconds"))
+                _store(
+                    conn, recent, first_seen=(now - timedelta(days=1)).isoformat(timespec="seconds")
+                )
+                _store(
+                    conn, old, first_seen=(now - timedelta(days=10)).isoformat(timespec="seconds")
+                )
 
                 fresh = ScoredJob(
                     job=recent,

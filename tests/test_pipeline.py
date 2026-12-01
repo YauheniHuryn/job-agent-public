@@ -16,10 +16,10 @@ from pathlib import Path
 from unittest import mock
 
 from jobagent import chance as chance_mod
-from jobagent import db, digest, filters, score
-from jobagent.config import load_profile, load_template_profile
+from jobagent import db, digest, score
+from jobagent.config import load_template_profile
 from jobagent.models import Job, RubricScores, Track
-from jobagent.normalize import classify_track, dedupe_key, detect_remote
+from jobagent.normalize import dedupe_key
 from jobagent.pipeline import RunResult, filter_stage, ingest
 
 PROFILE = load_template_profile()
@@ -331,9 +331,7 @@ class TestTrackSelection(PipelineTestCase):
 
     def test_digest_groups_into_sections_when_both_tracks_present(self):
         items = self.scored_pair()
-        text = digest.render_telegram(
-            items, 40.0, chance_mod.Calibration(), PROFILE, rolling=None
-        )
+        text = digest.render_telegram(items, 40.0, chance_mod.Calibration(), PROFILE, rolling=None)
         self.assertIn("<b>Full-time</b>", text)
         self.assertIn("<b>Student roles</b>", text)
         # Numbering runs continuously across the sections so `log-outcome 2`
@@ -350,9 +348,7 @@ class TestTrackSelection(PipelineTestCase):
         self.assertNotIn("Student roles", text)
 
     def test_markdown_digest_also_groups(self):
-        text = digest.render_markdown(
-            self.scored_pair(), 40.0, chance_mod.Calibration(), PROFILE
-        )
+        text = digest.render_markdown(self.scored_pair(), 40.0, chance_mod.Calibration(), PROFILE)
         self.assertIn("## Full-time", text)
         self.assertIn("## Student roles", text)
 

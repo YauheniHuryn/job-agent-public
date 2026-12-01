@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from contextlib import contextmanager
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Iterator
 
 import numpy as np
 
@@ -133,9 +133,7 @@ def _schema_version(conn: sqlite3.Connection) -> int:
 
 
 def _set_schema_version(conn: sqlite3.Connection, version: int) -> None:
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)"
-    )
+    conn.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)")
     conn.execute("DELETE FROM schema_version")
     conn.execute("INSERT INTO schema_version (version) VALUES (?)", (version,))
 
@@ -146,9 +144,7 @@ def migrate(conn: sqlite3.Connection) -> None:
     if version < 1:
         columns = _table_columns(conn, "scores")
         if "master_keyword" not in columns:
-            conn.execute(
-                "ALTER TABLE scores ADD COLUMN master_keyword TEXT NOT NULL DEFAULT ''"
-            )
+            conn.execute("ALTER TABLE scores ADD COLUMN master_keyword TEXT NOT NULL DEFAULT ''")
         _set_schema_version(conn, 1)
         version = 1
     if version < SCHEMA_VERSION:
@@ -163,10 +159,8 @@ def connect(path: Path | None = None) -> Iterator[sqlite3.Connection]:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 5000")
-    try:
+    with suppress(sqlite3.Error):
         conn.execute("PRAGMA journal_mode = WAL")
-    except sqlite3.Error:
-        pass
     try:
         conn.executescript(SCHEMA)
         migrate(conn)
@@ -197,10 +191,22 @@ def upsert_job(conn: sqlite3.Connection, job: Job, dedupe_key: str, track: str) 
                              first_seen, last_seen)
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (
-            job.job_id, job.source, job.source_id, dedupe_key, job.title, job.company,
-            job.location, job.region, int(job.remote), job.url, job.description,
+            job.job_id,
+            job.source,
+            job.source_id,
+            dedupe_key,
+            job.title,
+            job.company,
+            job.location,
+            job.region,
+            int(job.remote),
+            job.url,
+            job.description,
             job.published.isoformat() if job.published else None,
-            json.dumps(job.extra, ensure_ascii=False), track, now, now,
+            json.dumps(job.extra, ensure_ascii=False),
+            track,
+            now,
+            now,
         ),
     )
     return True
@@ -232,7 +238,9 @@ def row_to_job(row: sqlite3.Row) -> Job:
     )
 
 
-def unscored_jobs(conn: sqlite3.Connection, include_filtered: bool = False) -> list[tuple[Job, str]]:
+def unscored_jobs(
+    conn: sqlite3.Connection, include_filtered: bool = False
+) -> list[tuple[Job, str]]:
     """Postings that passed the filters and have no score row yet."""
     clause = "" if include_filtered else "AND j.filter_reason IS NULL"
     rows = conn.execute(
@@ -287,12 +295,17 @@ def save_score(conn: sqlite3.Connection, scored: ScoredJob, run_id: int | None, 
                                           master_keyword)
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
         (
-            scored.job.job_id, run_id, scored.track.value, scored.cosine,
+            scored.job.job_id,
+            run_id,
+            scored.track.value,
+            scored.cosine,
             scored.rubric.model_dump_json() if scored.rubric else "{}",
             scored.fit_raw,
             scored.visa.state if scored.visa else None,
             scored.visa.reason if scored.visa else None,
-            scored.score, model, _now(),
+            scored.score,
+            model,
+            _now(),
             scored.master_keyword or "",
         ),
     )
@@ -309,8 +322,8 @@ def load_scored(conn: sqlite3.Connection, job_ids: list[str] | None = None) -> l
         marks = ",".join("?" for _ in job_ids)
         query += f" WHERE s.job_id IN ({marks})"
         params = tuple(job_ids)
-    out = []
-    keys = set()
+    out: list[ScoredJob] = []
+    keys: set[str] = set()
     for row in conn.execute(query, params).fetchall():
         if not keys:
             keys = set(row.keys())
@@ -322,7 +335,9 @@ def load_scored(conn: sqlite3.Connection, job_ids: list[str] | None = None) -> l
                 cosine=row["cosine"],
                 rubric=RubricScores.model_validate(subs) if subs else None,
                 fit_raw=row["fit_raw"],
-                visa=VisaVerdict(state=row["visa_state"] or "unknown", reason=row["visa_reason"] or ""),
+                visa=VisaVerdict(
+                    state=row["visa_state"] or "unknown", reason=row["visa_reason"] or ""
+                ),
                 score=row["score"],
                 scored_at=datetime.fromisoformat(row["scored_at"]),
                 master_keyword=(row["master_keyword"] if "master_keyword" in keys else "") or "",
@@ -442,11 +457,9 @@ def company_history(conn: sqlite3.Connection, company: str) -> tuple[int, int]:
 
 
 def start_run(conn: sqlite3.Connection) -> int:
-    cur = conn.execute(
-        "INSERT INTO runs (started_at, status) VALUES (?, 'running')", (_now(),)
-    )
+    cur = conn.execute("INSERT INTO runs (started_at, status) VALUES (?, 'running')", (_now(),))
     conn.commit()
-    return int(cur.lastrowid)
+    return int(cur.lastrowid or 0)
 
 
 def finish_run(conn: sqlite3.Connection, run_id: int, **fields) -> None:
@@ -511,9 +524,9 @@ def resolve_digest_ref(
     ).fetchone()
     if row:
         return row["job_id"], None
-    count = conn.execute(
-        "SELECT COUNT(*) n FROM digest_index WHERE day = ?", (latest,)
-    ).fetchone()["n"]
+    count = conn.execute("SELECT COUNT(*) n FROM digest_index WHERE day = ?", (latest,)).fetchone()[
+        "n"
+    ]
     return None, f"The digest for {latest} has {count} entries, so #{ref} does not exist."
 
 

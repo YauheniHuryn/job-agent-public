@@ -39,9 +39,7 @@ class AdzunaSource:
         if profile.tracks.student_enabled:
             queries += profile.search.student_queries
         queries += [
-            word.strip()
-            for word in profile.filters.master_keywords[:5]
-            if word and word.strip()
+            word.strip() for word in profile.filters.master_keywords[:5] if word and word.strip()
         ]
         queries = list(dict.fromkeys(queries))
 

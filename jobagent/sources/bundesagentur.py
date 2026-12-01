@@ -57,9 +57,7 @@ class BundesagenturSource:
         if profile.tracks.student_enabled:
             queries += [(q, "student") for q in profile.search.student_queries]
         master = [
-            word.strip()
-            for word in profile.filters.master_keywords[:5]
-            if word and word.strip()
+            word.strip() for word in profile.filters.master_keywords[:5] if word and word.strip()
         ]
         if profile.tracks.fulltime_enabled:
             queries += [(word, "fulltime") for word in master]
@@ -101,7 +99,8 @@ class BundesagenturSource:
         if payload is None:
             log.warning(
                 "bundesagentur: %-38s %-8s -> NO RESPONSE (request failed or non-JSON)",
-                query, where,
+                query,
+                where,
             )
             return []
 
@@ -118,8 +117,11 @@ class BundesagenturSource:
                 log.warning(
                     "bundesagentur: %-38s %-8s -> 200 OK claiming %s results but none of "
                     "%s present; keys were: %s. Run scripts/probe_bundesagentur.py",
-                    query, where, payload["maxErgebnisse"],
-                    list(RESULT_KEYS), sorted(payload.keys())[:8],
+                    query,
+                    where,
+                    payload["maxErgebnisse"],
+                    list(RESULT_KEYS),
+                    sorted(payload.keys())[:8],
                 )
             else:
                 log.info("bundesagentur: %-38s %-8s -> 0 hits", query, where)
@@ -130,7 +132,9 @@ class BundesagenturSource:
         dropped = len(entries) - len(out)
         log.info(
             "bundesagentur: %-38s %-8s -> %d hits%s%s",
-            query, where, len(out),
+            query,
+            where,
+            len(out),
             f" (of {total} total)" if total else "",
             f", {dropped} outside Germany" if dropped else "",
         )
@@ -139,9 +143,7 @@ class BundesagenturSource:
     def _to_job(self, entry: dict) -> Job:
         refnr = _refnr(entry)
         adresse = _first_address(entry)
-        location = ", ".join(
-            str(p) for p in [adresse.get("ort"), adresse.get("plz")] if p
-        )
+        location = ", ".join(str(p) for p in [adresse.get("ort"), adresse.get("plz")] if p)
         published = entry.get("datumErsteVeroeffentlichung") or (
             entry.get("veroeffentlichungszeitraum") or {}
         ).get("von")
@@ -171,7 +173,9 @@ class BundesagenturSource:
             detail = self.client.get_json(DETAIL_URL.format(code=encode_refnr(job.source_id)))
             if not detail:
                 continue
-            body = detail.get("stellenangebotsBeschreibung") or detail.get("stellenbeschreibung") or ""
+            body = (
+                detail.get("stellenangebotsBeschreibung") or detail.get("stellenbeschreibung") or ""
+            )
             employer_blurb = detail.get("arbeitgeberdarstellung") or ""
             job.description = strip_html(f"{body}\n\n{employer_blurb}")
             job.title = detail.get("stellenangebotsTitel") or detail.get("titel") or job.title
@@ -190,9 +194,10 @@ def _first_address(entry: dict) -> dict:
     """v6 nests the address; older revisions had a flat `arbeitsort`."""
     for lokation in entry.get("stellenlokationen") or []:
         adresse = (lokation or {}).get("adresse")
-        if adresse:
+        if isinstance(adresse, dict):
             return adresse
-    return entry.get("arbeitsort") or {}
+    arbeitsort = entry.get("arbeitsort")
+    return arbeitsort if isinstance(arbeitsort, dict) else {}
 
 
 def is_in_germany(entry: dict) -> bool:
