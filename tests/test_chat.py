@@ -235,11 +235,14 @@ class TestEditProfile(unittest.TestCase):
             path = Path(tmp) / "profile.toml"
             original = PROFILE.model_copy(deep=True)
             original.experience.skills = ["Python", "SQL"]
+            original.search.boards.personio = ["acme"]
             save_profile(original, path)
             loaded = load_profile(path)
             self.assertEqual(loaded.identity.name, original.identity.name)
             self.assertEqual(loaded.experience.skills, ["Python", "SQL"])
             self.assertEqual(loaded.weights.skills, original.weights.skills)
+            self.assertEqual(loaded.search.boards.personio, ["acme"])
+            self.assertEqual(loaded.search.boards.greenhouse, [])
 
 
 class TestExplainAndSearch(unittest.TestCase):

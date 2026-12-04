@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<workzag-jobs>
+  <position>
+    <id>481516</id>
+    <office>Berlin</office>
+    <name>Working Student Data (m/w/d)</name>
+    <jobDescriptions>
+      <jobDescription>
+        <name>Your tasks</name>
+        <value><![CDATA[<p>Python and SQL for the Berlin team.</p>]]></value>
+      </jobDescription>
+    </jobDescriptions>
+    <createdAt>2026-03-01T09:00:00+00:00</createdAt>
+  </position>
+</workzag-jobs>

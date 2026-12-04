@@ -6,9 +6,10 @@
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-pip install -r requirements-dev.txt   # ruff + mypy for local CI checks
+pip install -r requirements-dev.txt   # ruff, mypy, and pre-commit
 cp .env.example .env
 cp profile/profile.toml.example profile/profile.toml
+pre-commit install
 ```
 
 Do **not** commit `.env`, `profile/profile.toml`, CV PDFs, `profile/cv_*.txt`, `data/`, or `*.gpg`.
@@ -25,7 +26,7 @@ python -m unittest discover -s tests -q
 
 ## Lint and types
 
-CI runs the same commands. Config lives in `pyproject.toml`.
+CI runs the same commands. Config lives in `pyproject.toml`. After `pre-commit install`, `git commit` runs Ruff on the staged files and stops if it rewrites them; stage the result and commit again.
 
 ```bash
 ruff check jobagent tests ui scripts

@@ -11,6 +11,7 @@ source silently fetched nothing in production. Keep these matching reality.
 import json
 import logging
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
@@ -21,6 +22,7 @@ from jobagent.normalize import classify_track, detect_remote
 from jobagent.sources.arbeitnow import ArbeitnowSource
 from jobagent.sources.base import HttpClient, SourceUnavailable
 from jobagent.sources.bundesagentur import BundesagenturSource, encode_refnr
+from jobagent.sources.company_boards import CompanyBoardsSource
 
 FIXTURES = Path(__file__).parent / "fixtures"
 PROFILE = load_template_profile()
@@ -370,6 +372,105 @@ class TestAdzunaCities(unittest.TestCase):
         jobs = source.fetch(profile)
         self.assertEqual([call["where"] for call in client.calls], ["Berlin", "Hamburg"])
         self.assertEqual({job.source_id for job in jobs}, {"Berlin", "Hamburg"})
+
+
+class BoardClient:
+    def __init__(
+        self, text: dict[str, str] | None = None, json_body: dict[str, object] | None = None
+    ):
+        self.text = text or {}
+        self.json_body = json_body or {}
+        self.calls: list[str] = []
+
+    def get_text(self, url: str, **kwargs):
+        self.calls.append(url)
+        for fragment, body in self.text.items():
+            if fragment in url:
+                return body
+        return None
+
+    def get_json(self, url: str, **kwargs):
+        self.calls.append(url)
+        for fragment, body in self.json_body.items():
+            if fragment in url:
+                return body
+        return None
+
+
+class TestCompanyBoards(unittest.TestCase):
+    def test_empty_lists_do_not_fetch(self):
+        client = BoardClient()
+        profile = PROFILE.model_copy(deep=True)
+        with mock.patch("jobagent.sources.company_boards.PROFILE_PATH") as path:
+            path.exists.return_value = False
+            jobs = CompanyBoardsSource(client=client).fetch(profile)
+        self.assertEqual(jobs, [])
+        self.assertEqual(client.calls, [])
+
+    def test_an_empty_overlay_uses_the_cron_profile(self):
+        personio = (FIXTURES / "personio_board.xml").read_text(encoding="utf-8")
+        client = BoardClient(text={"jobs.personio.de": personio})
+        cron = PROFILE.model_copy(deep=True)
+        cron.search.boards.personio = ["acme"]
+        overlay = PROFILE.model_copy(deep=True)
+        with (
+            mock.patch("jobagent.sources.company_boards.PROFILE_PATH") as path,
+            mock.patch("jobagent.sources.company_boards.load_profile", return_value=cron),
+        ):
+            path.exists.return_value = True
+            jobs = CompanyBoardsSource(client=client).fetch(overlay)
+        self.assertEqual([job.source_id for job in jobs], ["acme:481516"])
+
+    def test_named_boards_parse_beside_each_other(self):
+        personio = (FIXTURES / "personio_board.xml").read_text(encoding="utf-8")
+        client = BoardClient(
+            text={"jobs.personio.de": personio},
+            json_body={
+                "boards-api.greenhouse.io": fixture("greenhouse_board.json"),
+                "api.eu.lever.co": fixture("lever_board.json"),
+            },
+        )
+        profile = PROFILE.model_copy(deep=True)
+        profile.search.boards.personio = ["Acme"]
+        profile.search.boards.greenhouse = ["acme"]
+        profile.search.boards.lever = ["acme"]
+
+        jobs = CompanyBoardsSource(client=client).fetch(profile)
+        by_source = {job.source: job for job in jobs}
+        self.assertEqual(set(by_source), {"personio", "greenhouse", "lever"})
+
+        personio_job = by_source["personio"]
+        self.assertEqual(personio_job.source_id, "acme:481516")
+        self.assertEqual(personio_job.location, "Berlin")
+        self.assertIn("Python and SQL", personio_job.description)
+        self.assertEqual(personio_job.url, "https://acme.jobs.personio.de/job/481516")
+        self.assertEqual(personio_job.published, date(2026, 3, 1))
+
+        self.assertEqual(by_source["greenhouse"].title, "Data Analyst")
+        self.assertIn("SQL and statistics", by_source["greenhouse"].description)
+        self.assertEqual(by_source["lever"].location, "Hamburg")
+        self.assertEqual(by_source["lever"].published, date(2024, 4, 1))
+        self.assertFalse(any("api.lever.co" in url and "api.eu" not in url for url in client.calls))
+
+    def test_lever_falls_back_when_the_eu_feed_is_missing(self):
+        client = BoardClient(json_body={"api.lever.co/v0": fixture("lever_board.json")})
+        profile = PROFILE.model_copy(deep=True)
+        profile.search.boards.lever = ["acme"]
+        jobs = CompanyBoardsSource(client=client).fetch(profile)
+        self.assertEqual(len(jobs), 1)
+        self.assertIn("api.eu.lever.co", client.calls[0])
+        self.assertIn("api.lever.co/v0", client.calls[1])
+
+    def test_a_missing_feed_does_not_drop_the_other_company(self):
+        personio = (FIXTURES / "personio_board.xml").read_text(encoding="utf-8")
+        client = BoardClient(
+            text={"gone.jobs.personio.de": None, "acme.jobs.personio.de": personio}
+        )
+        profile = PROFILE.model_copy(deep=True)
+        profile.search.boards.personio = ["gone", "acme", "../evil", ""]
+        jobs = CompanyBoardsSource(client=client).fetch(profile)
+        self.assertEqual([job.source_id for job in jobs], ["acme:481516"])
+        self.assertTrue(all("evil" not in url for url in client.calls))
 
 
 if __name__ == "__main__":

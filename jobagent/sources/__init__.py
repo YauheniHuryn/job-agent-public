@@ -8,6 +8,7 @@ from .adzuna import AdzunaSource
 from .arbeitnow import ArbeitnowSource
 from .base import HttpClient, JobSource, SourceUnavailable
 from .bundesagentur import BundesagenturSource
+from .company_boards import CompanyBoardsSource
 
 log = logging.getLogger(__name__)
 
@@ -15,6 +16,7 @@ __all__ = [
     "AdzunaSource",
     "ArbeitnowSource",
     "BundesagenturSource",
+    "CompanyBoardsSource",
     "HttpClient",
     "JobSource",
     "SourceUnavailable",
@@ -27,4 +29,5 @@ def build_sources(detail_cache=None) -> list[JobSource]:
         BundesagenturSource(detail_cache=detail_cache),
         ArbeitnowSource(),
         AdzunaSource(),
+        CompanyBoardsSource(),
     ]

@@ -49,6 +49,15 @@ include_germany_wide = false
 published_within_days = 7
 max_per_query = 50
 
+# Employer career pages. Not a city search: each slug is one company, and the
+# morning run still uses Bundesagentur and Arbeitnow for everything else.
+# Personio: https://{slug}.jobs.personio.de/xml
+# Greenhouse board token, Lever site name. Leave empty to fetch none.
+[search.boards]
+personio = []
+greenhouse = []
+lever = []
+
 [filters]
 title_exclude = [
   "Senior", "Lead ", "Teamlead", "Team Lead", "Head of", "Principal",

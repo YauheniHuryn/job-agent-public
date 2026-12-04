@@ -320,6 +320,12 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         f"remote={profile.search.include_remote} "
         f"germany_wide={profile.search.include_germany_wide}"
     )
+    boards = profile.search.boards
+    print(
+        "  company boards: "
+        f"personio={len(boards.personio)} greenhouse={len(boards.greenhouse)} "
+        f"lever={len(boards.lever)}"
+    )
     print(f"  needs_sponsorship={profile.visa.needs_sponsorship}")
     if profile.experience.degree:
         print(f"  degree (soft boost): {profile.experience.degree}")

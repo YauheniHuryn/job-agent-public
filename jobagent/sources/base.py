@@ -58,6 +58,23 @@ class HttpClient:
         self.last_transport_error: str | None = None
 
     def get_json(self, url: str, **kwargs) -> Any | None:
+        resp = self._exchange(url, **kwargs)
+        if resp is None:
+            return None
+        try:
+            return resp.json()
+        except ValueError:
+            log.warning("GET %s returned non-JSON body", url)
+            return None
+
+    def get_text(self, url: str, **kwargs) -> str | None:
+        resp = self._exchange(url, **kwargs)
+        if resp is None:
+            return None
+        return resp.text
+
+    def _exchange(self, url: str, **kwargs) -> requests.Response | None:
+        """GET until a real answer or the retries run out. 404 and other HTTP errors are None."""
         for attempt in range(self.retries):
             elapsed = time.monotonic() - self._last_call
             if elapsed < self.delay:
@@ -86,11 +103,7 @@ class HttpClient:
             if not resp.ok:
                 log.warning("GET %s returned %d", url, resp.status_code)
                 return None
-            try:
-                return resp.json()
-            except ValueError:
-                log.warning("GET %s returned non-JSON body", url)
-                return None
+            return resp
 
         self._consecutive_failures += 1
         self.last_transport_error = f"request failed after {self.retries} attempts: {url}"

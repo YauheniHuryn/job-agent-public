@@ -54,6 +54,14 @@ class Tracks(BaseModel):
     fulltime_enabled: bool = True
 
 
+class CompanyBoards(BaseModel):
+    """Employer career-page slugs. These feeds are not a city or keyword search."""
+
+    personio: list[str] = Field(default_factory=list)
+    greenhouse: list[str] = Field(default_factory=list)
+    lever: list[str] = Field(default_factory=list)
+
+
 class Search(BaseModel):
     fulltime_queries: list[str]
     student_queries: list[str]
@@ -63,6 +71,7 @@ class Search(BaseModel):
     include_germany_wide: bool = False
     published_within_days: int = 7
     max_per_query: int = 50
+    boards: CompanyBoards = Field(default_factory=CompanyBoards)
 
 
 class Filters(BaseModel):
@@ -227,9 +236,18 @@ def _profile_to_toml(profile: Profile) -> str:
         lines.append(f"[{section}]")
         if not isinstance(values, dict):
             continue
+        nested: list[tuple[str, dict]] = []
         for key, raw in values.items():
+            if isinstance(raw, dict):
+                nested.append((key, raw))
+                continue
             lines.append(f"{key} = {_toml_atom(raw)}")
         lines.append("")
+        for key, raw in nested:
+            lines.append(f"[{section}.{key}]")
+            for child, child_raw in raw.items():
+                lines.append(f"{child} = {_toml_atom(child_raw)}")
+            lines.append("")
     return "\n".join(lines)
 
 

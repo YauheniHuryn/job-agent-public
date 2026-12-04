@@ -18,7 +18,7 @@ It searches, filters, ranks, and explains. It does **not** apply for jobs, scrap
 
 Every surviving posting receives a **match score from 0 to 100**. The Telegram digest shows that number beside the title, for example `56 · Data Analyst`. In chat, each shortlist card starts collapsed. The header is the score, the title, and a short reason; the factor bars are not on those cards. The pipeline is fixed: the model provides structured facts and some grades, while Python applies the final formula and gates.
 
-1. **Retrieve** — fetch postings from Bundesagentur Jobsuche and Arbeitnow, plus Adzuna when credentials are configured. Bundesagentur and Adzuna receive up to five master keywords as supplemental queries, and both are queried for each city in scope. Arbeitnow exposes a general feed, so master keywords participate in local relevance filtering instead.
+1. **Retrieve** — fetch postings from Bundesagentur Jobsuche and Arbeitnow, plus Adzuna when credentials are configured. Bundesagentur and Adzuna receive up to five master keywords as supplemental queries, and both are queried for each city in scope. Arbeitnow exposes a general feed, so master keywords participate in local relevance filtering instead. Optional `[search.boards]` slugs add the public Personio, Greenhouse, and Lever feeds for those employers only. An empty list adds nothing. A chat that does not name its own boards uses the lists in `profile.toml` when that file exists. The same city, track, and keyword filters apply afterwards, these postings share the 25-job scoring cap with the other sources, and a dead company feed does not stop the other sources.
 2. **Hard-filter** — reject empty or short postings, blocked companies, excluded full-time titles, disabled tracks, locations outside the current scope, and postings with no relevant profile or master keyword. A master keyword can satisfy relevance but cannot bypass city or track.
 3. **Build a multi-channel shortlist** — compare each survivor with German and English CV vectors and with a separate intent vector. Up to five exact master-keyword hits and five intent-similar jobs receive reserved slots; CV similarity fills every unused slot. Near-duplicate reposts are removed. Each channel considers up to 40 candidates and the final grading budget remains capped.
 4. **Extract structured requirements** — one schema-validated JSON call per shortlisted job, at most 25 by default, returns the required skills and degree fields plus seniority, domain, language, location, blockers, salary, and visa facts.
@@ -78,7 +78,7 @@ Copy-Item .env.example .env
 Copy-Item profile\profile.toml.example profile\profile.toml
 ```
 
-Edit `profile/profile.toml` (queries, city, tracks, optional degree and degree fields). Changing `[weights]` does not require another rubric grading call: `jobagent rescore` reapplies the stored sub-scores and may use a small field-embedding call when degree fields do not match by wording.
+Edit `profile/profile.toml` (queries, city, tracks, optional degree and degree fields). `[search.boards]` is optional: put a Personio, Greenhouse, or Lever slug there only for an employer you already want. Leave the lists empty and those feeds are not called. Changing `[weights]` does not require another rubric grading call: `jobagent rescore` reapplies the stored sub-scores and may use a small field-embedding call when degree fields do not match by wording.
 
 ### 2. Native install
 
@@ -244,6 +244,7 @@ jobagent/
     bundesagentur.py      Arbeitsagentur Jobsuche API
     arbeitnow.py          Arbeitnow feed
     adzuna.py             Optional; needs API keys
+    company_boards.py     Personio, Greenhouse, and Lever feeds for named employers
   filters.py              Hard rejects; stores filter_reason, no LLM
   embed.py                CV, intent, and exact-master shortlist with reserved slots
   score.py                Rubric, Python skills/degree grades, fresh reasons, regrade_recent

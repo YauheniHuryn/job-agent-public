@@ -1,0 +1,10 @@
+[
+  {
+    "id": "posting-1",
+    "text": "Junior Data Scientist",
+    "categories": {"commitment": "Full-time", "location": "Hamburg", "team": "Data"},
+    "descriptionPlain": "Python models for the Hamburg office.",
+    "hostedUrl": "https://jobs.eu.lever.co/acme/posting-1",
+    "createdAt": 1711972800000
+  }
+]
